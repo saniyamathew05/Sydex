@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/currency_formatter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/foundation.dart'
@@ -210,85 +211,10 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
   Widget build(BuildContext context) {
     final baseTheme = Theme.of(context);
 
-    // The MaterialApp owns the active brand accent. Reusing it here keeps
-    // every owner page in sync with the saved business appearance.
+    // The global SydexTheme already carries the owner styling; keep the
+    // wrapper so pages below continue to resolve the same Theme instance.
+    final polishedTheme = baseTheme;
     final colors = baseTheme.colorScheme;
-
-    final polishedTheme = baseTheme.copyWith(
-      colorScheme: colors,
-
-      scaffoldBackgroundColor: colors.surfaceContainerLowest,
-
-      appBarTheme: baseTheme.appBarTheme.copyWith(
-        backgroundColor: colors.surfaceContainerLowest,
-
-        surfaceTintColor: Colors.transparent,
-
-        elevation: 0,
-
-        scrolledUnderElevation: 0,
-
-        titleTextStyle: TextStyle(
-          color: colors.onSurface,
-
-          fontSize: 20,
-
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-
-      navigationBarTheme: NavigationBarThemeData(
-        height: 64,
-
-        backgroundColor: colors.surface,
-
-        indicatorColor: Colors.transparent,
-
-        elevation: 8,
-
-        labelTextStyle: WidgetStatePropertyAll(
-          TextStyle(
-            fontSize: 10,
-
-            fontWeight: FontWeight.w700,
-
-            color: colors.onSurface,
-          ),
-        ),
-      ),
-
-      inputDecorationTheme: baseTheme.inputDecorationTheme.copyWith(
-        filled: true,
-
-        fillColor: colors.surfaceContainerHigh,
-
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-
-          borderSide: BorderSide.none,
-        ),
-
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-
-          borderSide: BorderSide.none,
-        ),
-
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-
-          borderSide: BorderSide(color: colors.primary, width: 1.5),
-        ),
-      ),
-
-      cardTheme: baseTheme.cardTheme.copyWith(
-        elevation: 0,
-
-        margin: EdgeInsets.zero,
-
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      ),
-    );
 
     final pages = [
       OwnerDashboard(
@@ -436,38 +362,36 @@ class _HorizonDesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final sidebarWidth = (screenWidth * 0.14).clamp(160.0, 220.0);
+    final sidebarWidth = (screenWidth * 0.16).clamp(212.0, 248.0);
     final colors = Theme.of(context).colorScheme;
-    final background = Color.lerp(colors.primary, Colors.black, .38)!;
-    final muted = Color.alphaBlend(
-      Colors.white.withValues(alpha: .72),
-      background,
-    );
     return Container(
       width: sidebarWidth,
-      color: background,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(right: BorderSide(color: colors.outlineVariant)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 24),
+          const SizedBox(height: 26),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: colors.primary,
-                    borderRadius: BorderRadius.circular(10),
+                    color: Color.lerp(colors.primary, Colors.black, .15),
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   child: const Icon(
                     Icons.account_balance_wallet_rounded,
                     color: Colors.white,
-                    size: 20,
+                    size: 19,
                   ),
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,14 +399,19 @@ class _HorizonDesktopSidebar extends StatelessWidget {
                       Text(
                         'Sydex',
                         style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 17,
+                          letterSpacing: -.4,
+                          height: 1.1,
                         ),
                       ),
                       Text(
-                        'Business Ledger',
-                        style: TextStyle(color: muted, fontSize: 10),
+                        'Business ledger',
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -490,35 +419,51 @@ class _HorizonDesktopSidebar extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 34),
-          _item(context, Icons.home_rounded, 'Home', 0),
-          _item(context, Icons.people_alt_outlined, 'Customers', 1),
-          _item(context, Icons.payments_outlined, 'Payments', 2),
-          _item(
-            context,
-            Icons.shopping_cart_outlined,
-            'Sales',
-            -1,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AddPurchaseScreen()),
+          const SizedBox(height: 30),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                _item(context, Icons.space_dashboard_outlined, 'Home', 0),
+                _item(context, Icons.people_alt_outlined, 'Customers', 1),
+                _item(context, Icons.payments_outlined, 'Payments', 2),
+                _item(context, Icons.bar_chart_rounded, 'Reports', 3),
+                _groupLabel(context, 'Operations'),
+                _item(
+                  context,
+                  Icons.shopping_bag_outlined,
+                  'Sales',
+                  -1,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AddPurchaseScreen(),
+                    ),
+                  ),
+                ),
+                _item(
+                  context,
+                  Icons.location_on_outlined,
+                  'Routes & areas',
+                  -1,
+                  onTap: onPlaces,
+                ),
+                _item(
+                  context,
+                  Icons.badge_outlined,
+                  'Marketing executives',
+                  -1,
+                  onTap: onSalesmen,
+                ),
+                _item(
+                  context,
+                  Icons.map_outlined,
+                  'Map view',
+                  -1,
+                  onTap: onRouteMap,
+                ),
+              ],
             ),
           ),
-          _item(
-            context,
-            Icons.location_on_outlined,
-            'Routes & Areas',
-            -1,
-            onTap: onPlaces,
-          ),
-          _item(
-            context,
-            Icons.person_outline_rounded,
-            'Marketing Executive',
-            -1,
-            onTap: onSalesmen,
-          ),
-          _item(context, Icons.bar_chart_rounded, 'Reports', 3),
-          _item(context, Icons.map_outlined, 'Map View', -1, onTap: onRouteMap),
           _item(
             context,
             Icons.settings_outlined,
@@ -526,52 +471,74 @@ class _HorizonDesktopSidebar extends StatelessWidget {
             -1,
             onTap: onSettings,
           ),
-          const Spacer(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: colors.primary,
-                  child: Text(
-                    userName.isEmpty ? 'O' : userName[0].toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 16,
+                    backgroundColor: colors.primaryContainer,
+                    child: Text(
+                      userName.isEmpty ? 'O' : userName[0].toUpperCase(),
+                      style: TextStyle(
+                        color: colors.onPrimaryContainer,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        userName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          userName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.onSurface,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Owner',
-                        style: TextStyle(color: muted, fontSize: 10),
-                      ),
-                    ],
+                        Text(
+                          'Owner',
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _groupLabel(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 22, 20, 8),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+  );
 
   Widget _item(
     BuildContext context,
@@ -582,32 +549,41 @@ class _HorizonDesktopSidebar extends StatelessWidget {
   }) {
     final active = selectedIndex == index;
     final colors = Theme.of(context).colorScheme;
-    final background = Color.lerp(colors.primary, Colors.black, .38)!;
-    final muted = Color.alphaBlend(
-      Colors.white.withValues(alpha: .82),
-      background,
-    );
+    final fg = active ? colors.onSurface : colors.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1.5),
       child: Material(
-        color: active ? colors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: active ? colors.surfaceContainerHigh : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap ?? () => onSelected(index.clamp(0, 3)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+          child: SizedBox(
+            height: 42,
             child: Row(
               children: [
-                Icon(icon, size: 17, color: active ? Colors.white : muted),
-                const SizedBox(width: 10),
+                // Brass marker: the one place the accent metal appears in nav.
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 3,
+                  height: active ? 18 : 0,
+                  decoration: BoxDecoration(
+                    color: colors.tertiary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Icon(icon, size: 19, color: fg),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? Colors.white : muted,
+                      fontSize: 14,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: fg,
                     ),
                   ),
                 ),
@@ -1163,7 +1139,7 @@ class _PaymentCustomerPickerState extends State<_PaymentCustomerPicker> {
 
                                     children: [
                                       Text(
-                                        '₹${balance.toStringAsFixed(2)}',
+                                        CurrencyFormatter.rupees(balance),
 
                                         style: TextStyle(
                                           color: colors.primary,
@@ -1212,7 +1188,7 @@ class _DashboardSummary extends StatelessWidget {
   const _DashboardSummary();
 
   String _formatCurrency(double amount) {
-    return '₹${amount.toStringAsFixed(2)}';
+    return CurrencyFormatter.rupees(amount);
   }
 
   @override
@@ -1621,7 +1597,7 @@ class _TodayCard extends StatelessWidget {
   const _TodayCard();
 
   String _formatCurrency(double amount) {
-    return '₹${amount.toStringAsFixed(2)}';
+    return CurrencyFormatter.rupees(amount);
   }
 
   @override
@@ -2105,7 +2081,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.error, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: colors.error,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -2118,7 +2097,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          Text('Refused', style: TextStyle(color: colors.error, fontWeight: FontWeight.w800)),
+          Text(
+            'Refused',
+            style: TextStyle(color: colors.error, fontWeight: FontWeight.w800),
+          ),
         ],
       ),
     );
@@ -2174,7 +2156,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   String _formatDate(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
 
-  String _money(double value) => '₹${value.abs().toStringAsFixed(2)}';
+  String _money(double value) => CurrencyFormatter.rupees(value.abs());
 
   double _amountForCurrentMethod(PaymentTransaction payment) {
     if (payment.isBounced) return 0;
@@ -2509,16 +2491,31 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   Widget _desktopLedgerHeader(ColorScheme colors) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      color: colors.surfaceContainerHigh,
-      child: Row(children: [
-        const SizedBox(width: 106, child: Text('DATE')),
-        const Expanded(flex: 3, child: Text('CUSTOMER')),
-        const Expanded(flex: 2, child: Text('ENTERED BY')),
-        const SizedBox(width: 100, child: Text('METHOD')),
-        const Expanded(flex: 2, child: Text('NOTES')),
-        const SizedBox(width: 128, child: Text('AMOUNT', textAlign: TextAlign.right)),
-        const SizedBox(width: 76, child: Text('ACTION')),
-      ]),
+      color: colors.surfaceContainerLow,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(
+          color: colors.onSurfaceVariant,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        child: const Row(
+          children: [
+            SizedBox(width: 106, child: Text('Date')),
+            Expanded(flex: 3, child: Text('Customer')),
+            Expanded(flex: 2, child: Text('Entered by')),
+            SizedBox(width: 100, child: Text('Method')),
+            Expanded(flex: 2, child: Text('Notes')),
+            SizedBox(
+              width: 128,
+              child: Text('Amount', textAlign: TextAlign.right),
+            ),
+            SizedBox(
+              width: 76,
+              child: Text('Actions', textAlign: TextAlign.right),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2528,7 +2525,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         (payment.paymentMethod.trim().isEmpty ? '—' : payment.paymentMethod);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      child: Row(children: [
+      child: Row(
+        children: [
           SizedBox(
             width: 106,
             child: Text(
@@ -2614,7 +2612,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               ],
             ),
           ),
-        ]),
+        ],
+      ),
     );
   }
 
@@ -2931,7 +2930,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                         ...timeline.map(
                           (entry) => entry.payment != null
                               ? _desktopLedgerRow(entry.payment!, colors)
-                              : _buildRefusedPaymentCard(entry.refused!, colors),
+                              : _buildRefusedPaymentCard(
+                                  entry.refused!,
+                                  colors,
+                                ),
                         ),
                       ],
                     ),
@@ -3169,10 +3171,10 @@ class _PaymentTile extends StatelessWidget {
 
                   Text(
                     selectedMethod == 'all'
-                        ? 'Settlement: ₹${payment.amount.toStringAsFixed(2)}  •  '
-                              'Received: ₹${displayedReceived.toStringAsFixed(2)}'
+                        ? 'Settlement: ${CurrencyFormatter.rupees(payment.amount)}, '
+                              'Received: ${CurrencyFormatter.rupees(displayedReceived)}'
                         : 'Received via ${selectedMethod.toUpperCase()}: '
-                              '₹${displayedReceived.toStringAsFixed(2)}',
+                              '${CurrencyFormatter.rupees(displayedReceived)}',
 
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
@@ -3200,7 +3202,7 @@ class _PaymentTile extends StatelessWidget {
                     const SizedBox(height: 3),
 
                     Text(
-                      'Discount given: ₹${payment.discount.toStringAsFixed(2)}',
+                      'Discount given: ${CurrencyFormatter.rupees(payment.discount)}',
 
                       style: TextStyle(
                         color: colors.error,

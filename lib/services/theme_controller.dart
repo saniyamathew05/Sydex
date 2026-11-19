@@ -14,11 +14,11 @@ class ThemeController {
   static const String _legacyAccentPreferenceKey = 'ledgerpro_accent_color';
 
   static const Map<String, Color> accentChoices = <String, Color>{
-    'Forest': Color(0xFF075C42),
-    'Emerald': Color(0xFF087553),
-    'Teal': Color(0xFF0B6E69),
-    'Ocean': Color(0xFF1D5F82),
-    'Plum': Color(0xFF6B456D),
+    'Forest': Color(0xFF0E3B2E),
+    'Emerald': Color(0xFF125C45),
+    'Teal': Color(0xFF0E5552),
+    'Ocean': Color(0xFF1C4763),
+    'Plum': Color(0xFF55385A),
   };
 
   // Use the device setting for a fresh install unless the user has explicitly
@@ -81,7 +81,7 @@ class ThemeController {
   static String get accentName => accentChoices.entries
       .firstWhere(
         (entry) => entry.value.value == accentColor.value.value,
-        orElse: () => const MapEntry('Forest', Color(0xFF075C42)),
+        orElse: () => const MapEntry('Forest', Color(0xFF0E3B2E)),
       )
       .key;
 

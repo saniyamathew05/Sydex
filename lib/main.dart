@@ -15,6 +15,7 @@ import 'services/auth_service.dart';
 import 'services/business_date_service.dart';
 import 'services/currency_formatter.dart';
 import 'theme/horizon_tokens.dart';
+import 'theme/sydex_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -121,699 +122,13 @@ class _BusinessPaymentAppState extends State<BusinessPaymentApp>
 
           themeMode: themeMode,
 
-          theme: _buildLightTheme(accent),
+          theme: SydexTheme.light(accent),
 
-          darkTheme: _buildDarkTheme(accent),
+          darkTheme: SydexTheme.dark(accent),
 
           home: const AuthGate(),
         ),
       ),
-    );
-  }
-
-  // ==========================================================
-
-  // LIGHT THEME
-
-  // ==========================================================
-
-  ThemeData _buildLightTheme(Color primary) {
-    final secondary = primary.withValues(alpha: .88);
-    final primaryContainer = Color.alphaBlend(
-      primary.withValues(alpha: .14),
-      Colors.white,
-    );
-    final onPrimaryContainer = Color.lerp(primary, Colors.black, .32)!;
-
-    const background = HorizonTokens.background;
-
-    const surface = Color(0xFFFFFFFF);
-
-    const border = HorizonTokens.border;
-
-    const textPrimary = HorizonTokens.text;
-
-    const textSecondary = HorizonTokens.muted;
-
-    final colorScheme = ColorScheme.light(
-      primary: primary,
-
-      onPrimary: Colors.white,
-
-      primaryContainer: primaryContainer,
-
-      onPrimaryContainer: onPrimaryContainer,
-
-      secondary: secondary,
-
-      onSecondary: Colors.white,
-
-      secondaryContainer: primaryContainer,
-
-      onSecondaryContainer: onPrimaryContainer,
-
-      surface: surface,
-
-      onSurface: textPrimary,
-
-      surfaceContainerLowest: Colors.white,
-
-      surfaceContainerLow: const Color(0xFFFAFCFA),
-
-      surfaceContainer: const Color(0xFFF3F7F4),
-
-      surfaceContainerHigh: const Color(0xFFEAF3EC),
-
-      surfaceContainerHighest: const Color(0xFFE2EDE4),
-
-      onSurfaceVariant: textSecondary,
-
-      outline: const Color(0xFFBFCFC2),
-
-      outlineVariant: border,
-
-      error: const Color(0xFFDC2626),
-
-      onError: Colors.white,
-
-      errorContainer: const Color(0xFFFEE2E2),
-
-      onErrorContainer: const Color(0xFF7F1D1D),
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-
-      brightness: Brightness.light,
-
-      colorScheme: colorScheme,
-
-      textTheme: HorizonTokens.textTheme(
-        ThemeData.light().textTheme,
-      ).apply(bodyColor: textPrimary, displayColor: textPrimary),
-
-      primaryTextTheme: ThemeData.light().primaryTextTheme.apply(
-        bodyColor: Colors.white,
-        displayColor: Colors.white,
-      ),
-
-      iconTheme: const IconThemeData(color: textSecondary),
-
-      listTileTheme: const ListTileThemeData(
-        textColor: textPrimary,
-        iconColor: textSecondary,
-      ),
-
-      popupMenuTheme: const PopupMenuThemeData(
-        color: surface,
-        textStyle: TextStyle(color: textPrimary),
-      ),
-
-      tooltipTheme: const TooltipThemeData(
-        decoration: BoxDecoration(
-          color: Color(0xFF071B12),
-          borderRadius: BorderRadius.all(Radius.circular(8)),
-        ),
-        textStyle: TextStyle(color: Colors.white),
-      ),
-
-      dataTableTheme: const DataTableThemeData(
-        headingTextStyle: TextStyle(
-          color: textPrimary,
-          fontWeight: FontWeight.w700,
-        ),
-        dataTextStyle: TextStyle(color: textPrimary),
-      ),
-
-      chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFFF3F7F4),
-        labelStyle: const TextStyle(color: textPrimary),
-        secondaryLabelStyle: const TextStyle(color: textPrimary),
-        side: const BorderSide(color: border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-
-      scaffoldBackgroundColor: background,
-
-      appBarTheme: const AppBarTheme(
-        backgroundColor: surface,
-
-        foregroundColor: textPrimary,
-
-        elevation: 0,
-
-        centerTitle: false,
-
-        surfaceTintColor: Colors.transparent,
-      ),
-
-      cardTheme: CardThemeData(
-        color: surface,
-
-        elevation: 0,
-
-        margin: EdgeInsets.zero,
-
-        surfaceTintColor: Colors.transparent,
-
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
-
-          side: const BorderSide(color: border),
-        ),
-      ),
-
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-
-        fillColor: const Color(0xFFF4F7F3),
-
-        floatingLabelBehavior: FloatingLabelBehavior.auto,
-
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-
-          vertical: 15,
-        ),
-
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: border),
-        ),
-
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: border),
-        ),
-
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: BorderSide(color: primary, width: 2),
-        ),
-
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: Color(0xFFDC2626)),
-        ),
-
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: Color(0xFFDC2626), width: 2),
-        ),
-
-        labelStyle: const TextStyle(color: textSecondary),
-
-        hintStyle: const TextStyle(color: Color(0xFF94A3A0)),
-
-        prefixIconColor: textSecondary,
-
-        suffixIconColor: textSecondary,
-      ),
-
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: primary,
-
-          foregroundColor: Colors.white,
-
-          disabledBackgroundColor: const Color(0xFFCBD5D1),
-
-          disabledForegroundColor: const Color(0xFF657066),
-
-          elevation: 0,
-
-          minimumSize: const Size(0, 50),
-
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-          ),
-
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-      ),
-
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: primary,
-
-          minimumSize: const Size(0, 50),
-
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-
-          side: const BorderSide(color: border),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-          ),
-
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-      ),
-
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: primary,
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: primary,
-
-        foregroundColor: Colors.white,
-
-        elevation: 3,
-      ),
-
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-
-        indicatorColor: primaryContainer,
-
-        elevation: 0,
-
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return TextStyle(
-              fontSize: 12,
-
-              fontWeight: FontWeight.w700,
-
-              color: primary,
-            );
-          }
-
-          return TextStyle(
-            fontSize: 12,
-
-            fontWeight: FontWeight.w500,
-
-            color: textSecondary,
-          );
-        }),
-
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: primary);
-          }
-
-          return const IconThemeData(color: textSecondary);
-        }),
-      ),
-
-      dividerTheme: const DividerThemeData(
-        color: border,
-
-        thickness: 1,
-
-        space: 1,
-      ),
-
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-
-        backgroundColor: const Color(0xFF071B12),
-
-        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
-
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-
-      dialogTheme: DialogThemeData(
-        backgroundColor: surface,
-
-        surfaceTintColor: Colors.transparent,
-
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      ),
-
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: surface,
-
-        surfaceTintColor: Colors.transparent,
-
-        showDragHandle: true,
-      ),
-
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: primary),
-    );
-  }
-
-  // ==========================================================
-
-  // DARK THEME
-
-  // ==========================================================
-
-  ThemeData _buildDarkTheme(Color accent) {
-    final primary = Color.lerp(accent, Colors.white, .42)!;
-
-    final secondary = Color.lerp(accent, Colors.white, .25)!;
-
-    const background = HorizonTokens.navy;
-
-    const surface = HorizonTokens.navySoft;
-
-    final primaryContainer = Color.alphaBlend(
-      accent.withValues(alpha: .34),
-      surface,
-    );
-
-    const border = Color(0xFF345245);
-
-    const textPrimary = Color(0xFFF3F7F4);
-
-    const textSecondary = Color(0xFFC0D0C4);
-
-    final colorScheme = ColorScheme.dark(
-      primary: primary,
-
-      onPrimary: const Color(0xFF063D28),
-
-      primaryContainer: primaryContainer,
-
-      onPrimaryContainer: const Color(0xFFDDF3E5),
-
-      secondary: secondary,
-
-      onSecondary: const Color(0xFF063D28),
-
-      secondaryContainer: primaryContainer,
-
-      onSecondaryContainer: const Color(0xFFDDF3E5),
-
-      surface: surface,
-
-      onSurface: textPrimary,
-
-      surfaceContainerLowest: const Color(0xFF071B12),
-
-      surfaceContainerLow: const Color(0xFF0D2A1D),
-
-      surfaceContainer: const Color(0xFF102B20),
-
-      surfaceContainerHigh: const Color(0xFF173729),
-
-      surfaceContainerHighest: const Color(0xFF1C4431),
-
-      onSurfaceVariant: textSecondary,
-
-      outline: const Color(0xFF73917E),
-
-      outlineVariant: border,
-
-      error: const Color(0xFFF87171),
-
-      onError: const Color(0xFF450A0A),
-
-      errorContainer: const Color(0xFF4C1D1D),
-
-      onErrorContainer: const Color(0xFFFECACA),
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-
-      brightness: Brightness.dark,
-
-      colorScheme: colorScheme,
-
-      textTheme: HorizonTokens.textTheme(
-        ThemeData.dark().textTheme,
-      ).apply(bodyColor: textPrimary, displayColor: textPrimary),
-
-      primaryTextTheme: ThemeData.dark().primaryTextTheme.apply(
-        bodyColor: textPrimary,
-        displayColor: textPrimary,
-      ),
-
-      iconTheme: const IconThemeData(color: textSecondary),
-
-      listTileTheme: const ListTileThemeData(
-        textColor: textPrimary,
-        iconColor: textSecondary,
-      ),
-
-      popupMenuTheme: const PopupMenuThemeData(
-        color: surface,
-        textStyle: TextStyle(color: textPrimary),
-      ),
-
-      tooltipTheme: const TooltipThemeData(
-        decoration: BoxDecoration(
-          color: Color(0xFF1C4431),
-          borderRadius: BorderRadius.all(Radius.circular(8)),
-        ),
-        textStyle: TextStyle(color: textPrimary),
-      ),
-
-      dataTableTheme: const DataTableThemeData(
-        headingTextStyle: TextStyle(
-          color: textPrimary,
-          fontWeight: FontWeight.w700,
-        ),
-        dataTextStyle: TextStyle(color: textPrimary),
-      ),
-
-      chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFF173729),
-        labelStyle: const TextStyle(color: textPrimary),
-        secondaryLabelStyle: const TextStyle(color: textPrimary),
-        side: const BorderSide(color: border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-
-      scaffoldBackgroundColor: background,
-
-      appBarTheme: const AppBarTheme(
-        backgroundColor: background,
-
-        foregroundColor: textPrimary,
-
-        elevation: 0,
-
-        centerTitle: false,
-
-        surfaceTintColor: Colors.transparent,
-      ),
-
-      cardTheme: CardThemeData(
-        color: surface,
-
-        elevation: 0,
-
-        margin: EdgeInsets.zero,
-
-        surfaceTintColor: Colors.transparent,
-
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
-
-          side: const BorderSide(color: border),
-        ),
-      ),
-
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-
-        fillColor: const Color(0xFF102B20),
-
-        floatingLabelBehavior: FloatingLabelBehavior.auto,
-
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-
-          vertical: 15,
-        ),
-
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: border),
-        ),
-
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: border),
-        ),
-
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: BorderSide(color: primary, width: 2),
-        ),
-
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: Color(0xFFF87171)),
-        ),
-
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-
-          borderSide: const BorderSide(color: Color(0xFFF87171), width: 2),
-        ),
-
-        labelStyle: const TextStyle(color: textSecondary),
-
-        hintStyle: const TextStyle(color: Color(0xFFC0D0C4)),
-
-        prefixIconColor: textSecondary,
-
-        suffixIconColor: textSecondary,
-      ),
-
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: primary,
-
-          foregroundColor: const Color(0xFF063D28),
-
-          disabledBackgroundColor: const Color(0xFF345245),
-
-          disabledForegroundColor: const Color(0xFFE0ECE2),
-
-          elevation: 0,
-
-          minimumSize: const Size(0, 50),
-
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(HorizonTokens.radiusSmall),
-          ),
-
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-        ),
-      ),
-
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: primary,
-
-          minimumSize: const Size(0, 50),
-
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-
-          side: const BorderSide(color: border),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-      ),
-
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: primary,
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: primary,
-
-        foregroundColor: Color(0xFF063D28),
-
-        elevation: 3,
-      ),
-
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-
-        indicatorColor: primaryContainer,
-
-        elevation: 0,
-
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return TextStyle(
-              fontSize: 12,
-
-              fontWeight: FontWeight.w700,
-
-              color: primary,
-            );
-          }
-
-          return TextStyle(
-            fontSize: 12,
-
-            fontWeight: FontWeight.w500,
-
-            color: textSecondary,
-          );
-        }),
-
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: primary);
-          }
-
-          return const IconThemeData(color: textSecondary);
-        }),
-      ),
-
-      dividerTheme: const DividerThemeData(
-        color: border,
-
-        thickness: 1,
-
-        space: 1,
-      ),
-
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-
-        backgroundColor: const Color(0xFF1C4431),
-
-        contentTextStyle: const TextStyle(
-          color: Color(0xFFF3F7F4),
-
-          fontSize: 13,
-        ),
-
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-
-      dialogTheme: DialogThemeData(
-        backgroundColor: surface,
-
-        surfaceTintColor: Colors.transparent,
-
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      ),
-
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: surface,
-
-        surfaceTintColor: Colors.transparent,
-
-        showDragHandle: true,
-      ),
-
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: primary),
     );
   }
 }
@@ -1015,27 +330,37 @@ class EmailConfirmedScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.mark_email_read_rounded,
-                        size: 64, color: colors.primary),
+                    Icon(
+                      Icons.mark_email_read_rounded,
+                      size: 64,
+                      color: colors.primary,
+                    ),
                     const SizedBox(height: 20),
-                    Text('Email confirmed',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            )),
+                    Text(
+                      'Email confirmed',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
                     const SizedBox(height: 10),
                     Text(
                       'Your Sydex business account is ready. You can now sign in securely.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.onSurfaceVariant, height: 1.45),
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        height: 1.45,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-                          MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-                          (_) => false,
-                        ),
+                        onPressed: () =>
+                            Navigator.of(context).pushAndRemoveUntil(
+                              MaterialPageRoute(
+                                builder: (_) => const WelcomeScreen(),
+                              ),
+                              (_) => false,
+                            ),
                         child: const Text('Continue to sign in'),
                       ),
                     ),
@@ -1091,10 +416,10 @@ class WelcomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = ThemeController.accentColor.value;
-    final heroColor = Color.lerp(accent, Colors.black, .30)!;
-    const actionSurface = Color(0xFFFAFAF7);
-    const actionText = Color(0xFF17251E);
-    const actionMuted = Color(0xFF65736B);
+    final heroColor = Color.lerp(accent, Colors.black, .14)!;
+    const actionSurface = HorizonTokens.background;
+    const actionText = HorizonTokens.text;
+    const actionMuted = HorizonTokens.muted;
     final size = MediaQuery.sizeOf(context);
     final isWide = size.width >= 760;
     final isCompactPhone = !isWide && size.height < 720;
@@ -1110,8 +435,9 @@ class WelcomeScreen extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .14),
+                color: Colors.white.withValues(alpha: .10),
                 borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: .14)),
               ),
               child: const Icon(
                 Icons.account_balance_wallet_rounded,
@@ -1123,28 +449,33 @@ class WelcomeScreen extends StatelessWidget {
               'Sydex',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.5,
               ),
             ),
           ],
         ),
-        if (isWide) const Spacer() else const SizedBox(height: 20),
-        const Text(
+        if (isWide) const Spacer() else const SizedBox(height: 22),
+        Container(width: 28, height: 2, color: HorizonTokens.brassSoft),
+        SizedBox(height: isWide ? 22 : 16),
+        Text(
           'Your business.\nBeautifully balanced.',
           style: TextStyle(
             color: Colors.white,
-            fontSize: 30,
-            height: 1.08,
-            fontWeight: FontWeight.w800,
+            fontSize: isWide ? 48 : 34,
+            height: 1.02,
+            letterSpacing: isWide ? -2 : -1.3,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: isWide ? 18 : 12),
         Text(
           'A clear view of collections, balances, and customers.',
           style: TextStyle(
-            color: Colors.white.withValues(alpha: .78),
-            fontSize: 15,
+            color: Colors.white.withValues(alpha: .72),
+            fontSize: isWide ? 17 : 15,
+            height: 1.45,
           ),
         ),
         if (isWide) ...[
@@ -1178,40 +509,46 @@ class WelcomeScreen extends StatelessWidget {
                     : 'Keep your business moving.',
                 style: TextStyle(
                   color: actionText,
-                  fontSize: isWide ? 27 : 23,
-                  height: 1.15,
-                  fontWeight: FontWeight.w800,
+                  fontSize: isWide ? 30 : 24,
+                  height: 1.12,
+                  letterSpacing: isWide ? -1 : -.7,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               SizedBox(height: isWide ? 12 : 8),
               Text(
                 'Manage customer balances, record collections, and keep your business moving.',
-                style: const TextStyle(color: actionMuted, height: 1.45),
+                style: const TextStyle(
+                  color: actionMuted,
+                  fontSize: 15,
+                  height: 1.5,
+                ),
               ),
-              SizedBox(height: isWide ? 28 : 18),
+              SizedBox(height: isWide ? 32 : 20),
               SizedBox(
                 width: double.infinity,
-                height: isWide ? 50 : 48,
+                height: 54,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () => _openRegistration(context),
-                  child: const Text('Get Started'),
+                  child: const Text('Get started'),
                 ),
               ),
               SizedBox(height: isWide ? 10 : 8),
               SizedBox(
                 width: double.infinity,
-                height: isWide ? 50 : 48,
+                height: 54,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: accent,
-                    side: BorderSide(color: accent.withValues(alpha: .48)),
+                    foregroundColor: actionText,
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: HorizonTokens.borderStrong),
                   ),
                   onPressed: () => _openSignIn(context),
-                  child: const Text('Sign In'),
+                  child: const Text('Sign in'),
                 ),
               ),
               SizedBox(height: isWide ? 18 : 12),
@@ -1219,8 +556,8 @@ class WelcomeScreen extends StatelessWidget {
                 'Marketing Executive accounts are created and assigned by the business owner.',
                 style: TextStyle(
                   color: actionMuted,
-                  fontSize: isWide ? 12 : 11,
-                  height: 1.35,
+                  fontSize: 12.5,
+                  height: 1.45,
                 ),
               ),
             ],
@@ -1272,8 +609,8 @@ class _MobileWelcomeBenefits extends StatelessWidget {
                 vertical: compact ? 6 : 8,
               ),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .13),
-                borderRadius: BorderRadius.circular(10),
+                color: Colors.white.withValues(alpha: .06),
+                borderRadius: BorderRadius.circular(99),
                 border: Border.all(color: Colors.white.withValues(alpha: .16)),
               ),
               child: Row(
@@ -1285,8 +622,8 @@ class _MobileWelcomeBenefits extends StatelessWidget {
                     item.$2,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],

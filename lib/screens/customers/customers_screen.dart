@@ -341,18 +341,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
               style: FilledButton.styleFrom(
                 backgroundColor: _green,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                shape: const StadiumBorder(),
               ),
-              icon: const Icon(Icons.add_rounded, size: 19),
-              label: Text(
-                'Add Customer',
-                style: TextStyle(fontWeight: FontWeight.w700),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text(
+                'Add customer',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -574,34 +570,34 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          'CUSTOMER',
+                                          'Customer',
                                           style: TextStyle(
                                             color: _muted,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
                                       SizedBox(
                                         width: 205,
                                         child: Text(
-                                          'LAST PAYMENT',
+                                          'Last payment',
                                           style: TextStyle(
                                             color: _muted,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
                                       SizedBox(
                                         width: 125,
                                         child: Text(
-                                          'BALANCE',
+                                          'Balance',
                                           textAlign: TextAlign.right,
                                           style: TextStyle(
                                             color: _muted,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
@@ -749,27 +745,25 @@ class _CustomerRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+          padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
           child: Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 40,
+                height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: isDark
-                        ? const [Color(0xFF155A3A), Color(0xFF123023)]
-                        : const [Color(0xFFDDF3E5), Color(0xFFC9E5D1)],
-                  ),
+                  color: isDark
+                      ? Theme.of(context).colorScheme.surfaceContainerHigh
+                      : Theme.of(context).colorScheme.surfaceContainer,
                 ),
                 child: Text(
                   initials,
                   style: TextStyle(
-                    color: primary,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
+                    color: foreground,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
                   ),
                 ),
               ),
@@ -784,8 +778,8 @@ class _CustomerRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: foreground,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -802,23 +796,32 @@ class _CustomerRow extends StatelessWidget {
                             customer.location,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: muted, fontSize: 11),
+                            style: TextStyle(color: muted, fontSize: 12.5),
                           ),
                         ),
                         Text(
                           '  ·  ',
-                          style: TextStyle(color: muted, fontSize: 11),
+                          style: TextStyle(color: muted, fontSize: 12.5),
                         ),
                         Flexible(
                           child: Text(
                             customer.phone,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: muted, fontSize: 11),
+                            style: TextStyle(color: muted, fontSize: 12.5),
                           ),
                         ),
                       ],
                     ),
+                    if (!desktop && lastPayment.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Last paid $lastPayment',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -828,33 +831,38 @@ class _CustomerRow extends StatelessWidget {
                   width: 205,
                   child: Text(
                     lastPayment,
-                    style: TextStyle(color: muted, fontSize: 10),
+                    style: TextStyle(color: muted, fontSize: 12.5),
                     maxLines: 2,
                   ),
                 ),
                 const SizedBox(width: 18),
               ],
-              SizedBox(
-                width: desktop ? 125 : null,
-                child: Text(
+              if (desktop)
+                SizedBox(
+                  width: 125,
+                  child: Text(
+                    balance < 0
+                        ? 'To give ${_money(balance.abs())}'
+                        : _money(balance),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: due ? scheme.error : muted,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                )
+              else ...[
+                const SizedBox(width: 10),
+                Text(
                   balance < 0
                       ? 'To give ${_money(balance.abs())}'
                       : _money(balance),
-                  textAlign: desktop ? TextAlign.right : TextAlign.left,
+                  textAlign: TextAlign.right,
                   style: TextStyle(
-                    color: due ? scheme.error : scheme.tertiary,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              if (!desktop) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    lastPayment,
-                    style: TextStyle(color: muted, fontSize: 10),
-                    maxLines: 2,
+                    color: due ? scheme.error : muted,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
                   ),
                 ),
               ],
@@ -883,7 +891,8 @@ class _CustomerRow extends StatelessWidget {
                   ),
                 ],
               ),
-              Icon(Icons.chevron_right_rounded, color: muted, size: 20),
+              if (desktop)
+                Icon(Icons.chevron_right_rounded, color: muted, size: 20),
             ],
           ),
         ),

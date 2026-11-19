@@ -13,6 +13,7 @@ import '../../services/currency_formatter.dart';
 import '../../services/supabase_pagination.dart';
 import '../../services/notification_read_store.dart';
 import '../../widgets/horizon_motion.dart';
+import '../../theme/horizon_tokens.dart';
 
 /// Owner overview built around the supplied Horizon desktop reference.
 /// All financial/customer figures are read from the existing services.
@@ -60,8 +61,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Color get _muted => Theme.of(context).colorScheme.onSurfaceVariant;
   Color get _surface => Theme.of(context).colorScheme.surface;
   Color get _pageBackground => Theme.of(context).scaffoldBackgroundColor;
-  static const _red = Color(0xFFD92D36);
-  static const _orange = Color(0xFFEA8A26);
+  static const _red = HorizonTokens.danger;
+  static const _orange = HorizonTokens.warning;
   static const _blue = Color(0xFF2F8F57);
 
   int get _newSalesmanPaymentCount => _todaySalesmanPayments.values
@@ -382,8 +383,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   onTap: widget.onOpenCustomers,
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    height: 42,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
                       color: _surface,
                       borderRadius: BorderRadius.circular(12),
@@ -394,14 +395,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                         Icon(Icons.search_rounded, color: _muted, size: 20),
                         const SizedBox(width: 10),
                         Text(
-                          'Search customers, locations...',
-                          style: TextStyle(color: _muted, fontSize: 12),
+                          'Search customers or locations',
+                          style: TextStyle(color: _muted, fontSize: 13.5),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 28),
                 Row(
                   children: [
                     Expanded(
@@ -409,12 +410,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${_greeting()}, ${widget.userName} 👋',
+                            '${_greeting()}, ${widget.userName}',
                             style: TextStyle(
                               color: _ink,
-                              fontSize: wide ? 23 : 21,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -.45,
+                              fontSize: wide ? 28 : 23,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.8,
+                              height: 1.15,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -426,12 +428,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       ),
                     ),
                     Container(
-                      height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 9),
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(
                         color: _surface,
                         border: Border.all(color: _line),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
@@ -441,7 +443,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             Icons.keyboard_arrow_down_rounded,
                             size: 16,
                           ),
-                          style: TextStyle(color: _ink, fontSize: 11),
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                           items: const [
                             DropdownMenuItem(
                               value: 'Today',
@@ -529,8 +535,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                                 '$_newSalesmanPaymentCount',
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -539,10 +545,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
                 if (wide)
                   SizedBox(
-                    height: 174,
+                    height: 196,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -554,39 +560,40 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             overdue: _money(overdue),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 14),
                         Expanded(
                           flex: 7,
-                          child: GridView.count(
-                            crossAxisCount: 3,
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            crossAxisSpacing: 10,
-                            childAspectRatio: 1.42,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _MetricCard(
-                                title: 'Today’s collections',
-                                value: _money(periodReceived),
-                                foot: '${periodTransactions.length} payments',
-                                icon: Icons.download_rounded,
-                                color: _green,
-                                bg: const Color(0xFFE5F4E8),
+                              Expanded(
+                                child: _MetricCard(
+                                  title: 'Today’s collections',
+                                  value: _money(periodReceived),
+                                  foot: '${periodTransactions.length} payments',
+                                  icon: Icons.south_west_rounded,
+                                  color: _ink,
+                                ),
                               ),
-                              _MetricCard(
-                                title: 'New purchases',
-                                value: _money(periodPurchases),
-                                foot: 'In selected period',
-                                icon: Icons.shopping_cart_outlined,
-                                color: _orange,
-                                bg: const Color(0xFFFFF0DE),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _MetricCard(
+                                  title: 'New purchases',
+                                  value: _money(periodPurchases),
+                                  foot: 'In selected period',
+                                  icon: Icons.shopping_bag_outlined,
+                                  color: _ink,
+                                ),
                               ),
-                              _MetricCard(
-                                title: 'Active customers',
-                                value: '${customers.length}',
-                                foot: 'Across $_locationCount locations',
-                                icon: Icons.groups_2_outlined,
-                                color: _blue,
-                                bg: const Color(0xFFE8F4E9),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _MetricCard(
+                                  title: 'Active customers',
+                                  value: '${customers.length}',
+                                  foot: 'Across $_locationCount locations',
+                                  icon: Icons.groups_2_outlined,
+                                  color: _ink,
+                                ),
                               ),
                             ],
                           ),
@@ -605,38 +612,35 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     crossAxisCount: medium ? 3 : 2,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 1.65,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 1.45,
                     children: [
                       _MetricCard(
                         title: 'Collections',
                         value: _money(periodReceived),
                         foot: '${periodTransactions.length} payments',
-                        icon: Icons.download_rounded,
-                        color: _green,
-                        bg: const Color(0xFFE5F4E8),
+                        icon: Icons.south_west_rounded,
+                        color: _ink,
                       ),
                       _MetricCard(
                         title: 'New purchases',
                         value: _money(periodPurchases),
                         foot: 'In selected period',
-                        icon: Icons.shopping_cart_outlined,
-                        color: _orange,
-                        bg: const Color(0xFFFFF0DE),
+                        icon: Icons.shopping_bag_outlined,
+                        color: _ink,
                       ),
                       _MetricCard(
                         title: 'Active customers',
                         value: '${customers.length}',
                         foot: 'Across $_locationCount locations',
                         icon: Icons.groups_2_outlined,
-                        color: _blue,
-                        bg: const Color(0xFFE8F4E9),
+                        color: _ink,
                       ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 20),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -663,7 +667,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 20),
                 if (wide)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -672,7 +676,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                         flex: 6,
                         child: _panel(child: _paymentsChart(days)),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 20),
                       Expanded(
                         flex: 4,
                         child: _panel(child: _recentPayments(recent)),
@@ -684,7 +688,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   const SizedBox(height: 12),
                   _panel(child: _recentPayments(recent)),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 20),
                 if (wide)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,7 +702,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 20),
                       Expanded(
                         flex: 4,
                         child: _panel(child: _locationWiseDues(locations)),
@@ -716,7 +720,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   const SizedBox(height: 8),
                   Text(
                     'Salesman activity is unavailable until visit tracking is configured.',
-                    style: TextStyle(color: _muted, fontSize: 10),
+                    style: TextStyle(color: _muted, fontSize: 12.5),
                   ),
                 ],
               ],
@@ -770,7 +774,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       style: TextStyle(
                         color: _ink,
                         fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
@@ -805,9 +809,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 child: _mobileMetric(
                   'Collected today',
                   _money(periodReceived),
-                  Icons.download_rounded,
-                  _green,
-                  const Color(0xFFE5F4E8),
+                  Icons.south_west_rounded,
+                  _ink,
+                  _surface,
                 ),
               ),
               const SizedBox(width: 10),
@@ -815,9 +819,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 child: _mobileMetric(
                   'New purchases',
                   _money(periodPurchases),
-                  Icons.shopping_cart_outlined,
-                  _orange,
-                  const Color(0xFFFFF0DE),
+                  Icons.shopping_bag_outlined,
+                  _ink,
+                  _surface,
                 ),
               ),
             ],
@@ -854,31 +858,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             ],
           ),
           const SizedBox(height: 20),
-          _mobileSectionHeader(
-            'Payments overview',
-            '$_period · $paymentCount payments',
-          ),
-          const SizedBox(height: 8),
           _panel(child: _paymentsChart(days)),
-          const SizedBox(height: 18),
-          _mobileSectionHeader(
-            'Recent payments',
-            'View all',
-            onTap: widget.onOpenPayments,
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
           _panel(child: _recentPayments(recent)),
-          const SizedBox(height: 18),
-          _mobileSectionHeader(
-            'Salesman activity',
-            'View map',
-            onTap: widget.onOpenVisitAudit,
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
           _panel(child: _salesmanActivity(_todaySalesmanActivity, customers)),
-          const SizedBox(height: 18),
-          _mobileSectionHeader('Location-wise due', 'View all'),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
           _panel(
             child: _locationWiseDues(
               Map<String, double>.fromEntries(locations.entries.take(3)),
@@ -896,27 +881,45 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     Color color,
     Color bg,
   ) => Container(
-    height: 92,
-    padding: const EdgeInsets.all(12),
+    height: 104,
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
     decoration: BoxDecoration(
       color: bg,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(18),
       border: Border.all(color: _line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: color, size: 18),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Icon(icon, color: _muted, size: 16),
+          ],
+        ),
         const Spacer(),
-        Text(
-          value,
-          style: TextStyle(
-            color: _ink,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: TextStyle(
+              color: _ink,
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -.6,
+            ),
           ),
         ),
-        Text(label, style: TextStyle(color: _muted, fontSize: 11)),
       ],
     ),
   );
@@ -930,23 +933,23 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           child: Column(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 52,
+                height: 52,
                 decoration: BoxDecoration(
                   color: _surface,
                   border: Border.all(color: _line),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(icon, color: _green, size: 20),
+                child: Icon(icon, color: _ink, size: 21),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 label,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: _muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
+                  color: _ink,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -965,8 +968,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           title,
           style: TextStyle(
             color: _ink,
-            fontSize: 16,
+            fontSize: 17,
             fontWeight: FontWeight.w700,
+            letterSpacing: -.3,
           ),
         ),
       ),
@@ -975,9 +979,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         child: Text(
           action,
           style: TextStyle(
-            color: _green,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
+            color: onTap == null ? _muted : _green,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -1014,10 +1018,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Widget _panel({required Widget child}) => Container(
     decoration: BoxDecoration(
       color: _surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       border: Border.all(color: _line),
     ),
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
     child: child,
   );
 
@@ -1026,20 +1030,23 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       onTap: onPressed,
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
-        height: 44,
+        height: 46,
         child: IgnorePointer(
           child: OutlinedButton.icon(
             onPressed: onPressed,
-            icon: Icon(icon, size: 18, color: _green),
+            icon: Icon(icon, size: 18, color: _ink),
             label: Text(label),
             style: OutlinedButton.styleFrom(
               foregroundColor: _ink,
               backgroundColor: _surface,
               side: BorderSide(color: _line),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+              minimumSize: const Size(0, 46),
+              textStyle: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
             ),
           ),
         ),
@@ -1058,8 +1065,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           title,
           style: TextStyle(
             color: _ink,
-            fontWeight: FontWeight.w800,
-            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+            letterSpacing: -.3,
           ),
         ),
       ),
@@ -1075,7 +1083,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             action,
             style: TextStyle(
               color: _green,
-              fontSize: 10.5,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -1103,14 +1111,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Payments Overview',
-          action: 'View All',
+          'Payments overview',
+          action: 'View all',
           onAction: widget.onOpenPayments,
         ),
         const SizedBox(height: 4),
         Text(
-          'Daily collections • ${days.isEmpty ? '' : '${_month(days.first.date.month)} ${days.first.date.year}'}',
-          style: TextStyle(color: _muted, fontSize: 10),
+          'Daily collections, ${days.isEmpty ? '' : '${_month(days.first.date.month)} ${days.first.date.year}'}',
+          style: TextStyle(color: _muted, fontSize: 12.5),
         ),
         const SizedBox(height: 14),
         Row(
@@ -1150,13 +1158,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     children: [
                       Text(
                         _axis(maxReceived),
-                        style: TextStyle(fontSize: 8, color: _muted),
+                        style: TextStyle(fontSize: 12, color: _muted),
                       ),
                       Text(
                         _axis(maxReceived * .5),
-                        style: TextStyle(fontSize: 8, color: _muted),
+                        style: TextStyle(fontSize: 12, color: _muted),
                       ),
-                      Text('0', style: TextStyle(fontSize: 8, color: _muted)),
+                      Text('0', style: TextStyle(fontSize: 12, color: _muted)),
                     ],
                   ),
                 ),
@@ -1193,7 +1201,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                                     ? days[index].date.day.toString()
                                     : '',
                                 maxLines: 1,
-                                style: TextStyle(fontSize: 8, color: _muted),
+                                softWrap: false,
+                                overflow: TextOverflow.visible,
+                                style: TextStyle(fontSize: 12, color: _muted),
                               ),
                             ),
                           ),
@@ -1216,10 +1226,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     required String value,
     required Color color,
   }) => Container(
-    padding: const EdgeInsets.all(10),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(10),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _line),
     ),
     child: Row(
       children: [
@@ -1229,7 +1240,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(color: _muted, fontSize: 9)),
+              Text(label, style: TextStyle(color: _muted, fontSize: 12.5)),
               const SizedBox(height: 2),
               Text(
                 value,
@@ -1237,8 +1248,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: _ink,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -.4,
                 ),
               ),
             ],
@@ -1258,8 +1270,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       _panelHeader(
-        'Recent Payments',
-        action: 'View All',
+        'Recent payments',
+        action: 'View all',
         onAction: widget.onOpenPayments,
       ),
       const SizedBox(height: 7),
@@ -1276,27 +1288,27 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       ] else
         ...recent.map(
           (t) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
                 CircleAvatar(
-                  radius: 12,
+                  radius: 16,
                   backgroundColor:
                       Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF183D2D)
-                      : const Color(0xFFDDF3E5),
+                      ? Theme.of(context).colorScheme.surfaceContainerHigh
+                      : Theme.of(context).colorScheme.surfaceContainer,
                   child: Text(
                     t.customerName.isEmpty
                         ? '?'
                         : t.customerName[0].toUpperCase(),
                     style: TextStyle(
-                      color: _green,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     t.customerName,
@@ -1304,18 +1316,18 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: _ink,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 8),
                 Text(
                   '+${_money(t.actualAmountReceived)}',
                   style: TextStyle(
-                    color: _green,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
+                    color: _ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1328,11 +1340,11 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 ),
                 const SizedBox(width: 7),
                 SizedBox(
-                  width: 48,
+                  width: 64,
                   child: Text(
                     _relativeTime(t.transactionDate),
                     textAlign: TextAlign.right,
-                    style: TextStyle(color: _muted, fontSize: 9),
+                    style: TextStyle(color: _muted, fontSize: 12.5),
                   ),
                 ),
               ],
@@ -1350,15 +1362,15 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Today’s Salesman Activity',
-          action: 'View Map',
+          'Today’s field activity',
+          action: 'View map',
           onAction: widget.onOpenVisitAudit,
         ),
         const SizedBox(height: 12),
         if (activities.isEmpty)
           Text(
             'No salesman accounts found.',
-            style: TextStyle(color: _muted, fontSize: 10.5),
+            style: TextStyle(color: _muted, fontSize: 12.5),
           )
         else
           ...activities.indexed.expand((entry) {
@@ -1418,16 +1430,16 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     radius: 16,
                     backgroundColor:
                         Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF183D2D)
-                        : const Color(0xFFDDF3E5),
+                        ? Theme.of(context).colorScheme.surfaceContainerHigh
+                        : Theme.of(context).colorScheme.surfaceContainer,
                     child: Text(
                       activity.salesmanName.trim().isEmpty
                           ? 'S'
                           : activity.salesmanName.trim()[0].toUpperCase(),
                       style: TextStyle(
                         color: _green,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -1440,7 +1452,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           activity.salesmanName,
                           style: TextStyle(
                             color: _ink,
-                            fontSize: 10.5,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1449,19 +1461,19 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           routeLabel,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: _muted, fontSize: 9.5),
+                          style: TextStyle(color: _muted, fontSize: 12.5),
                         ),
                         const SizedBox(height: 5),
                         Text(
                           planned == 0
                               ? '$visited visits recorded today'
                               : '$visited/$planned customers visited today',
-                          style: TextStyle(color: _muted, fontSize: 9),
+                          style: TextStyle(color: _muted, fontSize: 12.5),
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Received today: ${_money(routePayments.received)}  •  Yet to receive: ${_money(pending)}',
-                          style: TextStyle(color: _muted, fontSize: 9),
+                          'Received ${_money(routePayments.received)} today, ${_money(pending)} still to collect',
+                          style: TextStyle(color: _muted, fontSize: 12.5),
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -1486,14 +1498,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           const SizedBox(height: 3),
                           Text(
                             '${planned - visited} customer${planned - visited == 1 ? '' : 's'} not visited yet',
-                            style: TextStyle(color: _orange, fontSize: 9),
+                            style: TextStyle(color: _orange, fontSize: 12.5),
                           ),
                         ],
                         if (visited > 0 && routePayments.received == 0) ...[
                           const SizedBox(height: 3),
                           Text(
                             'Visits recorded with no collection yet',
-                            style: TextStyle(color: _muted, fontSize: 9),
+                            style: TextStyle(color: _muted, fontSize: 12.5),
                           ),
                         ],
                         if (routePayments.paidCustomers.isNotEmpty) ...[
@@ -1502,7 +1514,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             'Paid: ${routePayments.paidCustomers.join(', ')}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: _green, fontSize: 9),
+                            style: TextStyle(color: _green, fontSize: 12.5),
                           ),
                         ],
                         const SizedBox(height: 5),
@@ -1516,7 +1528,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                                 ? Theme.of(
                                     context,
                                   ).colorScheme.surfaceContainerHighest
-                                : const Color(0xFFECEBFA),
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHighest,
                             valueColor: AlwaysStoppedAnimation(_green),
                           ),
                         ),
@@ -1528,8 +1542,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     '${(progress * 100).round()}%',
                     style: TextStyle(
                       color: _ink,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -1541,31 +1555,42 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Widget _activityChip(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
+      border: Border.all(color: _line),
       borderRadius: BorderRadius.circular(20),
     ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: color,
-        fontSize: 8.5,
-        fontWeight: FontWeight.w700,
-      ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: _ink,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     ),
   );
 
   Widget _locationWiseDues(Map<String, double> locations) {
     final entries = locations.entries.take(4).toList();
     final maxDue = entries.isEmpty ? 1.0 : entries.first.value;
-    final colors = [_green, Color(0xFFFF6269), Color(0xFFFFBC43), _blue];
+    final colors = [_green, _green, _green, _green];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Location Wise Due',
-          action: 'View All',
+          'Dues by location',
+          action: 'View all',
           onAction: widget.onOpenCustomers,
         ),
         const SizedBox(height: 8),
@@ -1574,7 +1599,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               'No outstanding balances by location.',
-              style: TextStyle(color: _muted, fontSize: 10),
+              style: TextStyle(color: _muted, fontSize: 12.5),
             ),
           )
         else
@@ -1599,20 +1624,22 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       e.key,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _ink, fontSize: 10),
+                      style: TextStyle(color: _ink, fontSize: 14),
                     ),
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
-                    width: 70,
+                    width: 90,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
                         value: (e.value / maxDue).clamp(0.0, 1.0).toDouble(),
                         minHeight: 6,
-                        backgroundColor: color.withValues(alpha: .12),
+                        backgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
                         valueColor: AlwaysStoppedAnimation(
-                          color.withValues(alpha: .7),
+                          color.withValues(alpha: 1 - i * .18),
                         ),
                       ),
                     ),
@@ -1621,9 +1648,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   Text(
                     _money(e.value),
                     style: TextStyle(
-                      color: i == 0 ? _red : (i == 1 ? _orange : _ink),
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -1685,81 +1712,74 @@ class _OwnerReceivableHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // A solid, deep panel reads as more considered than a gradient wash.
+    final panel = isDark
+        ? HorizonTokens.darkSurfaceRaised
+        : Color.lerp(scheme.primary, Colors.black, .12)!;
+    const ink = Color(0xFFF2F5F2);
+    const soft = Color(0xB3F2F5F2);
+    const brass = HorizonTokens.brassSoft;
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
+      padding: const EdgeInsets.fromLTRB(26, 24, 26, 22),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color.lerp(primary, Colors.black, .26)!, primary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
+        color: panel,
+        borderRadius: BorderRadius.circular(HorizonTokens.radiusLarge),
+        border: isDark ? Border.all(color: HorizonTokens.darkBorder) : null,
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Positioned(
-            right: -8,
-            top: -12,
-            child: Icon(Icons.eco_rounded, size: 104, color: Colors.white12),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
+          Row(
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.account_balance_wallet_outlined,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  SizedBox(width: 9),
-                  Text(
-                    'Total receivable',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+              Container(width: 18, height: 2, color: brass),
+              const SizedBox(width: 10),
+              const Text(
+                'Total receivable',
+                style: TextStyle(
+                  color: soft,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: .1,
+                ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Icon(
-                    Icons.visibility_outlined,
-                    color: Colors.white70,
-                    size: 20,
-                  ),
-                ],
+            ],
+          ),
+          const SizedBox(height: 14),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: const TextStyle(
+                color: ink,
+                fontSize: 44,
+                height: 1,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -1.8,
               ),
-              const SizedBox(height: 5),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Container(height: 1, color: const Color(0x1FFFFFFF)),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Across $customers customers',
+                  style: const TextStyle(color: soft, fontSize: 13),
+                ),
+              ),
               Text(
-                'Across $customers customers',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Overdue: $overdue',
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                'Overdue $overdue',
+                style: TextStyle(
+                  color: brass,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -1777,79 +1797,67 @@ class _MetricCard extends StatelessWidget {
     required this.foot,
     required this.icon,
     required this.color,
-    required this.bg,
   });
   final String title;
   final String value;
   final String foot;
   final IconData icon;
   final Color color;
-  final Color bg;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Theme.of(context).brightness == Brightness.dark
-          ? color.withValues(alpha: .16)
-          : bg.withValues(alpha: .55),
-      borderRadius: BorderRadius.circular(11),
-      border: Border.all(color: color.withValues(alpha: .08)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-            Container(
-              width: 29,
-              height: 29,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
+              Icon(icon, color: scheme.onSurfaceVariant, size: 18),
+            ],
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                color: scheme.onSurface,
+                fontSize: 28,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -1,
               ),
-              child: Icon(icon, color: color, size: 17),
-            ),
-          ],
-        ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -.4,
             ),
           ),
-        ),
-        Text(
-          foot,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 8.5,
+          Text(
+            foot,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _SalesmanTodayPayments {
@@ -1893,7 +1901,7 @@ class _DailyCollectionLinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty || size.isEmpty) return;
     final gridPaint = Paint()
-      ..color = gridColor.withValues(alpha: .65)
+      ..color = gridColor.withValues(alpha: .8)
       ..strokeWidth = 1;
     for (var i = 0; i < 4; i++) {
       final y = size.height * i / 3;
@@ -1928,7 +1936,7 @@ class _DailyCollectionLinePainter extends CustomPainter {
     canvas.drawPath(
       fillPath,
       Paint()
-        ..color = lineColor.withValues(alpha: .12)
+        ..color = lineColor.withValues(alpha: .07)
         ..style = PaintingStyle.fill,
     );
     canvas.drawPath(
@@ -1936,14 +1944,11 @@ class _DailyCollectionLinePainter extends CustomPainter {
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
+        ..strokeWidth = 2
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    final dotPaint = Paint()..color = lineColor;
-    for (final point in points) {
-      canvas.drawCircle(point, 2.5, dotPaint);
-    }
+    canvas.drawCircle(points.last, 3.5, Paint()..color = lineColor);
   }
 
   @override

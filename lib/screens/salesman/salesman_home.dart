@@ -19,6 +19,7 @@ import '../../services/customer_service.dart';
 
 import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
+import '../../theme/horizon_tokens.dart';
 
 import '../../services/salesman_visit_service.dart';
 import '../../services/tutorial_service.dart';
@@ -643,7 +644,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
             ],
             const SizedBox(height: 6),
             Text(
-            'Confirm the payment before recording it in Sydex.',
+              'Confirm the payment before recording it in Sydex.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -751,9 +752,9 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${_getGreeting()},',
+                      _getGreeting(),
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13.5,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -763,9 +764,10 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 21,
+                        fontSize: 26,
                         height: 1.15,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -.8,
                         color: ink,
                       ),
                     ),
@@ -773,7 +775,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                 ),
               ),
               CircleAvatar(
-                radius: 18,
+                radius: 21,
                 backgroundColor: colors.primaryContainer,
                 foregroundColor: colors.onPrimaryContainer,
                 child: Text(
@@ -786,68 +788,42 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 22),
+          _SalesmanCollectionHero(
+            collected: CurrencyFormatter.rupees(collectedToday),
+            payments: paymentCount,
+            toCollect: CurrencyFormatter.rupees(pendingCollection),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: _SalesmanStatusCard(
-                  icon: Icons.account_balance_wallet_rounded,
-                  label: '$paymentCount payments today',
-                  value: CurrencyFormatter.rupees(collectedToday),
-                  color: emerald,
-                  background: isDark
-                      ? const Color(0xFF173A35)
-                      : const Color(0xFFEAF8F2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SalesmanStatusCard(
-                  icon: Icons.check_circle_rounded,
+                  icon: Icons.check_circle_outline_rounded,
                   label: 'Visits completed',
                   value: '$visited',
-                  color: const Color(0xFFE5A12B),
-                  background: isDark
-                      ? const Color(0xFF3B3020)
-                      : const Color(0xFFFFF5E6),
+                  color: ink,
+                  background: colors.surface,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
+              const SizedBox(width: 12),
               Expanded(
                 child: _SalesmanStatusCard(
-                  icon: Icons.groups_rounded,
-                  label: 'Pending visits',
+                  icon: Icons.schedule_rounded,
+                  label: 'Visits pending',
                   value: '$pending',
-                  color: const Color(0xFFE5A12B),
-                  background: isDark
-                      ? const Color(0xFF40252D)
-                      : const Color(0xFFFFEFF0),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SalesmanStatusCard(
-                  icon: Icons.stacked_bar_chart_rounded,
-                  label: 'Pending collection',
-                  value: CurrencyFormatter.rupees(pendingCollection),
-                  color: const Color(0xFFC83B32),
-                  background: isDark
-                      ? const Color(0xFF183D2D)
-                      : const Color(0xFFEAF3EC),
+                  color: pending > 0 ? HorizonTokens.warning : ink,
+                  background: colors.surface,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
               border: Border.all(color: colors.outlineVariant),
             ),
             child: Column(
@@ -855,47 +831,46 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.insights_rounded,
-                      size: 18,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Today’s visit progress',
+                        'Today’s route',
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.3,
                           color: colors.onSurface,
                         ),
                       ),
                     ),
                     Text(
-                      '$visited / ${route.length}',
+                      '$visited of ${route.length} visited',
                       style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: colors.primary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: LinearProgressIndicator(
                     value: route.isEmpty ? 0 : visited / route.length,
-                    minHeight: 8,
+                    minHeight: 6,
                     backgroundColor: colors.surfaceContainerHighest,
                     valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
                   ),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 10),
                 Text(
                   route.isEmpty
                       ? 'No customers are assigned today.'
+                      : pending == 0
+                      ? 'Every customer on today’s route has been visited.'
                       : '$pending customers remaining',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     color: colors.onSurfaceVariant,
                   ),
                 ),
@@ -913,21 +888,23 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          if (noPayment > 0)
+          if (noPayment > 0) ...[
+            const SizedBox(height: 10),
             Text(
-              '$noPayment refused today · $paid payments recorded',
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11),
+              '$noPayment refused today, $paid payments recorded',
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12.5),
             ),
-          const SizedBox(height: 24),
+          ],
+          const SizedBox(height: 28),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  'Recent Payments',
+                  'Recent payments',
                   style: TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.3,
                     color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
@@ -936,7 +913,11 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                 onPressed: _openPayments,
                 child: Text(
                   'View all',
-                  style: TextStyle(color: green, fontSize: 12),
+                  style: TextStyle(
+                    color: green,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -1556,7 +1537,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
                 title: 'Today',
 
-                value: '₹${todayCollection.toStringAsFixed(2)}',
+                value: CurrencyFormatter.rupees(todayCollection),
               ),
             ),
 
@@ -1994,12 +1975,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
       const SalesmanPaymentsScreen(),
       _buildMoreTab(),
     ];
-    final titles = [
-      'Sydex',
-      "Today's Customers",
-      'Payments Received',
-      'More',
-    ];
+    final titles = ['Sydex', "Today's Customers", 'Payments Received', 'More'];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2150,54 +2126,137 @@ class _SalesmanStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final displayColor = isDark
-        ? Color.lerp(color, Colors.white, 0.32)!
-        : color;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        height: 68,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-        decoration: BoxDecoration(
-          color: isDark ? colors.surfaceContainerHigh : background,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
+    return Container(
+      height: 96,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 17,
-                      height: 1,
-                      color: displayColor,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
+                ),
+              ),
+              Icon(icon, color: colors.onSurfaceVariant, size: 17),
+            ],
+          ),
+          const Spacer(),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 26,
+                height: 1,
+                letterSpacing: -.8,
+                color: color,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            Icon(icon, color: displayColor, size: 21),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SalesmanCollectionHero extends StatelessWidget {
+  const _SalesmanCollectionHero({
+    required this.collected,
+    required this.payments,
+    required this.toCollect,
+  });
+
+  final String collected;
+  final int payments;
+  final String toCollect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final panel = isDark
+        ? HorizonTokens.darkSurfaceRaised
+        : Color.lerp(scheme.primary, Colors.black, .12)!;
+    const ink = Color(0xFFF2F5F2);
+    const soft = Color(0xB3F2F5F2);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(HorizonTokens.radiusLarge),
+        border: isDark ? Border.all(color: HorizonTokens.darkBorder) : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(width: 18, height: 2, color: HorizonTokens.brassSoft),
+              const SizedBox(width: 10),
+              const Text(
+                'Collected today',
+                style: TextStyle(
+                  color: soft,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              collected,
+              maxLines: 1,
+              style: const TextStyle(
+                color: ink,
+                fontSize: 40,
+                height: 1,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -1.6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(height: 1, color: const Color(0x1FFFFFFF)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  payments == 1 ? '1 payment' : '$payments payments',
+                  style: const TextStyle(color: soft, fontSize: 13),
+                ),
+              ),
+              Text(
+                'To collect $toCollect',
+                style: const TextStyle(
+                  color: HorizonTokens.brassSoft,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -2807,7 +2866,7 @@ class _CustomerCard extends StatelessWidget {
                       Row(
                         children: [
                           Text(
-                            '₹${balance.toStringAsFixed(2)}',
+                            CurrencyFormatter.rupees(balance),
 
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
@@ -2899,66 +2958,73 @@ class _PaymentPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: Theme.of(context).colorScheme.surface,
+        color: colors.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: Theme.of(
-              context,
-            ).colorScheme.outlineVariant.withValues(alpha: 0.45),
-          ),
+          borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+          side: BorderSide(color: colors.outlineVariant),
         ),
-        child: ListTile(
+        child: InkWell(
           onTap: onTap,
-
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 4,
-          ),
-
-          leading: Container(
-            padding: const EdgeInsets.all(10),
-
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-
-              borderRadius: BorderRadius.circular(12),
-            ),
-
-            child: Icon(
-              Icons.payments_outlined,
-
-              color: Theme.of(context).colorScheme.onPrimaryContainer,
-            ),
-          ),
-
-          title: Text(
-            customerName,
-
-            maxLines: 1,
-
-            overflow: TextOverflow.ellipsis,
-
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 3),
-
-            child: Text(date),
-          ),
-
-          trailing: Text(
-            '+ ₹${amount.toStringAsFixed(2)}',
-
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-
-              color: Colors.green.shade700,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 18, 14),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: colors.surfaceContainer,
+                  child: Text(
+                    customerName.trim().isEmpty
+                        ? '?'
+                        : customerName.trim()[0].toUpperCase(),
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        customerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        date,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  '+${CurrencyFormatter.rupees(amount)}',
+                  style: TextStyle(
+                    color: HorizonTokens.success,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -.2,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -3084,33 +3150,33 @@ class _MoreTile extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
 
-      leading: Container(
-        padding: const EdgeInsets.all(9),
+        leading: Container(
+          padding: const EdgeInsets.all(9),
 
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.primaryContainer,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer,
 
-          borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(11),
+          ),
+
+          child: Icon(
+            icon,
+
+            size: 20,
+
+            color: Theme.of(context).colorScheme.onPrimaryContainer,
+          ),
         ),
 
-        child: Icon(
-          icon,
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
 
-          size: 20,
+        subtitle: Text(subtitle),
 
-          color: Theme.of(context).colorScheme.onPrimaryContainer,
-        ),
-      ),
+        trailing: const Icon(Icons.chevron_right_rounded),
 
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-
-      subtitle: Text(subtitle),
-
-      trailing: const Icon(Icons.chevron_right_rounded),
-
-      onTap: onTap,
+        onTap: onTap,
       ),
     );
   }
