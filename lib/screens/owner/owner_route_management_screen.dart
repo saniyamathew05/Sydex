@@ -67,6 +67,34 @@ class _OwnerRouteManagementScreenState
     return null;
   }
 
+  DateTime _routeUpdatedAt(Map<String, dynamic> route) =>
+      DateTime.tryParse(route['updated_at']?.toString() ?? '')?.toLocal() ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Routes with the most recently added or edited first.
+  List<Map<String, dynamic>> get _routesNewestFirst =>
+      [..._routes]
+        ..sort((a, b) => _routeUpdatedAt(b).compareTo(_routeUpdatedAt(a)));
+
+  Set<String> _routeCustomerIds(Map<String, dynamic>? route) => route == null
+      ? <String>{}
+      : Set<String>.from(
+          ((route['customer_ids'] as List?) ?? const []).map(
+            (value) => value.toString(),
+          ),
+        );
+
+  /// Opens a saved route and shows exactly the customers saved under it.
+  /// A brand-new route with no customers keeps any picks already made.
+  void _openRoute(String? id) {
+    setState(() {
+      _selectedRouteId = id;
+      _selectedSalesmanIds.clear();
+      final saved = _routeCustomerIds(_selectedRoute);
+      if (saved.isNotEmpty) _selectedCustomerIds = saved;
+    });
+  }
+
   List<String> _locationsForSelectedCustomers() {
     final byId = {
       for (final customer in CustomerService.customers) customer.id: customer,
@@ -277,9 +305,11 @@ class _OwnerRouteManagementScreenState
           ..clear()
           ..addAll(customerAssignments);
         _todayCustomerStatusesBySalesman = todayStatuses;
+        final knownIds = _routes.map((r) => r['id'].toString()).toSet();
+        if (!knownIds.contains(_selectedRouteId)) _selectedRouteId = null;
         _selectedRouteId ??= _routes.isEmpty
             ? null
-            : _routes.first['id'].toString();
+            : _routesNewestFirst.first['id'].toString();
         final availableSalesmanIds = _salesmen
             .map((salesman) => salesman['id'].toString())
             .toSet();
@@ -435,7 +465,12 @@ class _OwnerRouteManagementScreenState
           .single();
       if (!mounted) return;
       setState(() {
-        _routes.add(Map<String, dynamic>.from(row));
+        _routes.add({
+          ...Map<String, dynamic>.from(row),
+          'customer_ids': <String>[],
+          'updated_at':
+              row['updated_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        });
         _routes.sort(
           (a, b) => a['route_name'].toString().toLowerCase().compareTo(
             b['route_name'].toString().toLowerCase(),
@@ -553,6 +588,7 @@ class _OwnerRouteManagementScreenState
             ..._routes[index],
             'locations': locations,
             'customer_ids': _selectedCustomerIds.toList(),
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
       });
       _message('Default locations saved for ${route['route_name']}.');
@@ -923,6 +959,7 @@ class _OwnerRouteManagementScreenState
             ..._routes[routeIndex],
             'locations': locations,
             'customer_ids': _selectedCustomerIds.toList(),
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
         }
         for (final salesmanId in activeSalesmanIds) {
@@ -1756,6 +1793,10 @@ class _OwnerRouteManagementScreenState
                     ),
                   ),
                 ),
+                if (_routes.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _buildSavedRoutesOverview(),
+                ],
                 const SizedBox(height: 14),
                 Card(
                   child: Padding(
@@ -1782,7 +1823,7 @@ class _OwnerRouteManagementScreenState
                             decoration: const InputDecoration(
                               labelText: 'Saved route',
                             ),
-                            items: _routes
+                            items: _routesNewestFirst
                                 .map(
                                   (route) => DropdownMenuItem<String>(
                                     value: route['id'].toString(),
@@ -1793,26 +1834,7 @@ class _OwnerRouteManagementScreenState
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (id) {
-                              setState(() {
-                                _selectedRouteId = id;
-                                _selectedSalesmanIds.clear();
-                                final routeCustomerIds = _selectedRoute == null
-                                    ? <String>{}
-                                    : Set<String>.from(
-                                        ((_selectedRoute!['customer_ids']
-                                                    as List?) ??
-                                                const [])
-                                            .map((value) => value.toString()),
-                                      );
-                                // Preserve any location/customer picks made
-                                // before selecting the named route.
-                                _selectedCustomerIds = {
-                                  ..._selectedCustomerIds,
-                                  ...routeCustomerIds,
-                                };
-                              });
-                            },
+                            onChanged: _openRoute,
                           ),
                         const SizedBox(height: 18),
                         Text(
@@ -1965,6 +1987,192 @@ class _OwnerRouteManagementScreenState
           : widget.page == OwnerRoutePage.salesmen
           ? _buildSalesmenPage()
           : _buildMapPage(),
+    );
+  }
+
+  static const _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _updatedLabel(Map<String, dynamic> route) {
+    final at = _routeUpdatedAt(route);
+    if (at.millisecondsSinceEpoch == 0) return '';
+    final now = DateTime.now();
+    final day = DateTime(at.year, at.month, at.day);
+    final today = DateTime(now.year, now.month, now.day);
+    if (day == today) return 'Updated today';
+    if (day == today.subtract(const Duration(days: 1))) {
+      return 'Updated yesterday';
+    }
+    return 'Updated ${at.day} ${_monthNames[at.month - 1]}';
+  }
+
+  /// Every saved route, newest first, with the customers selected under it.
+  Widget _buildSavedRoutesOverview() {
+    final scheme = Theme.of(context).colorScheme;
+    final names = {
+      for (final customer in CustomerService.customers)
+        customer.id: customer.businessName,
+    };
+    final routes = _routesNewestFirst;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your routes',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Newest first. Tap a route to see or change its customers.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 8),
+            for (var i = 0; i < routes.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              Builder(
+                builder: (context) {
+                  final route = routes[i];
+                  final id = route['id'].toString();
+                  final selected = id == _selectedRouteId;
+                  final ids = ((route['customer_ids'] as List?) ?? const [])
+                      .map((e) => e.toString())
+                      .toList();
+                  final customerNames = ids
+                      .map((cid) => names[cid])
+                      .whereType<String>()
+                      .toList();
+                  final updated = _updatedLabel(route);
+                  return Material(
+                    color: selected
+                        ? scheme.primaryContainer
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _openRoute(id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 14,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    route['route_name'].toString(),
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (i == 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      'Newest',
+                                      style: TextStyle(
+                                        color: scheme.onPrimary,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                ids.isEmpty
+                                    ? 'No customers selected yet'
+                                    : '${ids.length} customer${ids.length == 1 ? '' : 's'}',
+                                if (updated.isNotEmpty) updated,
+                              ].join(', '),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (customerNames.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final name in customerNames.take(8))
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: scheme.surface,
+                                        border: Border.all(
+                                          color: scheme.outlineVariant,
+                                        ),
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                      child: Text(
+                                        name,
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                    ),
+                                  if (customerNames.length > 8)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 6,
+                                      ),
+                                      child: Text(
+                                        '+${customerNames.length - 8} more',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

@@ -118,24 +118,34 @@ class _BusinessPaymentAppState extends State<BusinessPaymentApp>
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: ThemeController.themeMode,
-      builder: (context, themeMode, _) => ValueListenableBuilder<Color>(
-        valueListenable: ThemeController.accentColor,
-        builder: (context, accent, _) => MaterialApp(
+    return ListenableBuilder(
+      listenable: ThemeController.appearance,
+      builder: (context, _) {
+        final accent = ThemeController.accentColor.value;
+        final contrast = ThemeController.highContrast.value;
+        return MaterialApp(
           debugShowCheckedModeBanner: false,
-
           title: 'Sydex',
-
-          themeMode: themeMode,
-
-          theme: SydexTheme.light(accent),
-
-          darkTheme: SydexTheme.dark(accent),
-
+          themeMode: ThemeController.themeMode.value,
+          theme: SydexTheme.light(accent, highContrast: contrast),
+          darkTheme: SydexTheme.dark(accent, highContrast: contrast),
+          // The app's text size setting multiplies the phone's own setting,
+          // capped so screens stay usable.
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            final system = media.textScaler.scale(16) / 16;
+            final scale = (system * ThemeController.textScale.value).clamp(
+              1.0,
+              1.6,
+            );
+            return MediaQuery(
+              data: media.copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            );
+          },
           home: const AuthGate(),
-        ),
-      ),
+        );
+      },
     );
   }
 }

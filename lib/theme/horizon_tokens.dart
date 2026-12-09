@@ -147,7 +147,7 @@ abstract final class HorizonTokens {
       ),
       bodySmall: tune(
         base.bodySmall,
-        size: 12.5,
+        size: 13.5,
         weight: FontWeight.w400,
         height: 1.4,
       ),
@@ -159,13 +159,13 @@ abstract final class HorizonTokens {
       ),
       labelMedium: tune(
         base.labelMedium,
-        size: 12,
+        size: 13,
         weight: FontWeight.w500,
         letterSpacing: 0.1,
       ),
       labelSmall: tune(
         base.labelSmall,
-        size: 11,
+        size: 12,
         weight: FontWeight.w500,
         letterSpacing: 0.2,
       ),

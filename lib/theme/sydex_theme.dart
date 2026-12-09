@@ -7,7 +7,8 @@ import 'horizon_tokens.dart';
 /// modes keep the same hierarchy: hairline borders instead of shadows, a
 /// deliberate radius scale, and one brand colour.
 abstract final class SydexTheme {
-  static ThemeData light(Color accent) => _build(
+  static ThemeData light(Color accent, {bool highContrast = false}) => _build(
+    highContrast: highContrast,
     brightness: Brightness.light,
     primary: accent,
     onPrimary: Colors.white,
@@ -33,9 +34,10 @@ abstract final class SydexTheme {
     onInverse: const Color(0xFFF1F3F0),
   );
 
-  static ThemeData dark(Color accent) {
+  static ThemeData dark(Color accent, {bool highContrast = false}) {
     final primary = Color.lerp(accent, const Color(0xFFE8F2EC), .62)!;
     return _build(
+      highContrast: highContrast,
       brightness: Brightness.dark,
       primary: primary,
       onPrimary: const Color(0xFF0B231B),
@@ -63,6 +65,7 @@ abstract final class SydexTheme {
   }
 
   static ThemeData _build({
+    bool highContrast = false,
     required Brightness brightness,
     required Color primary,
     required Color onPrimary,
@@ -85,6 +88,14 @@ abstract final class SydexTheme {
     required Color onInverse,
   }) {
     final isDark = brightness == Brightness.dark;
+    // High contrast: secondary text and borders move much closer to the main
+    // text colour so faded labels and outlines stay easy to read.
+    if (highContrast) {
+      muted = Color.lerp(muted, text, .55)!;
+      faint = Color.lerp(faint, text, .5)!;
+      border = Color.lerp(border, text, .28)!;
+      borderStrong = Color.lerp(borderStrong, text, .4)!;
+    }
     final scheme = ColorScheme(
       brightness: brightness,
       primary: primary,
@@ -324,13 +335,13 @@ abstract final class SydexTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        height: 68,
+        height: 76,
         indicatorShape: const StadiumBorder(),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
             fontFamily: HorizonTokens.fontFamily,
-            fontSize: 11.5,
+            fontSize: 12.5,
             letterSpacing: 0.1,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700
@@ -340,7 +351,7 @@ abstract final class SydexTheme {
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
-            size: 22,
+            size: 24,
             color: states.contains(WidgetState.selected)
                 ? onPrimaryContainer
                 : muted,

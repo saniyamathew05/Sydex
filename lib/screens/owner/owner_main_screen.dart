@@ -297,41 +297,45 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
             body: _showMobileRoutes
                 ? const OwnerRouteManagementScreen(page: OwnerRoutePage.places)
                 : IndexedStack(index: _selectedIndex, children: pages),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: _showMobileRoutes ? 4 : _selectedIndex,
-              onDestinationSelected: (index) {
-                setState(() {
-                  _showMobileRoutes = index == 4;
-                  if (index < 4) _selectedIndex = index;
-                });
-              },
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard_rounded),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.people_outline_rounded),
-                  selectedIcon: Icon(Icons.people_rounded),
-                  label: 'Customers',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.payments_outlined),
-                  selectedIcon: Icon(Icons.payments_rounded),
-                  label: 'Payments',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.bar_chart_outlined),
-                  selectedIcon: Icon(Icons.bar_chart_rounded),
-                  label: 'Reports',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.route_outlined),
-                  selectedIcon: Icon(Icons.route_rounded),
-                  label: 'Routes',
-                ),
-              ],
+            bottomNavigationBar: MediaQuery.withClampedTextScaling(
+              // Menu labels stay one line; the icons carry the meaning.
+              maxScaleFactor: 1.1,
+              child: NavigationBar(
+                selectedIndex: _showMobileRoutes ? 4 : _selectedIndex,
+                onDestinationSelected: (index) {
+                  setState(() {
+                    _showMobileRoutes = index == 4;
+                    if (index < 4) _selectedIndex = index;
+                  });
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.dashboard_outlined),
+                    selectedIcon: Icon(Icons.dashboard_rounded),
+                    label: 'Home',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.people_outline_rounded),
+                    selectedIcon: Icon(Icons.people_rounded),
+                    label: 'Customers',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.payments_outlined),
+                    selectedIcon: Icon(Icons.payments_rounded),
+                    label: 'Payments',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.bar_chart_outlined),
+                    selectedIcon: Icon(Icons.bar_chart_rounded),
+                    label: 'Reports',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.route_outlined),
+                    selectedIcon: Icon(Icons.route_rounded),
+                    label: 'Routes',
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -559,8 +563,8 @@ class _HorizonDesktopSidebar extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap ?? () => onSelected(index.clamp(0, 3)),
-          child: SizedBox(
-            height: 42,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 42),
             child: Row(
               children: [
                 // Brass marker: the one place the accent metal appears in nav.
@@ -579,7 +583,7 @@ class _HorizonDesktopSidebar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     label,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,

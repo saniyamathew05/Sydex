@@ -2084,51 +2084,55 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               : IndexedStack(index: selectedIndex, children: pages),
           bottomNavigationBar: useRail
               ? null
-              : Stack(
-                  alignment: Alignment.topCenter,
-                  clipBehavior: Clip.none,
-                  children: [
-                    NavigationBar(
-                      selectedIndex: _phoneNavigationIndex,
-                      onDestinationSelected: _selectPhoneNavigation,
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.home_outlined),
-                          selectedIcon: Icon(Icons.home_rounded),
-                          label: 'Home',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.people_outline_rounded),
-                          selectedIcon: Icon(Icons.people_rounded),
-                          label: 'Customers',
-                        ),
-                        NavigationDestination(
-                          icon: SizedBox.shrink(),
-                          selectedIcon: SizedBox.shrink(),
-                          label: '',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.payments_outlined),
-                          selectedIcon: Icon(Icons.payments_rounded),
-                          label: 'Payments',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.more_horiz_rounded),
-                          selectedIcon: Icon(Icons.more_rounded),
-                          label: 'More',
-                        ),
-                      ],
-                    ),
-                    Positioned(
-                      top: -18,
-                      child: FloatingActionButton(
-                        heroTag: 'salesman-qr',
-                        tooltip: 'Receive payment by QR',
-                        onPressed: _showPaymentQr,
-                        child: const Icon(Icons.qr_code_2_rounded),
+              : MediaQuery.withClampedTextScaling(
+                  // Menu labels stay one line; the icons carry the meaning.
+                  maxScaleFactor: 1.1,
+                  child: Stack(
+                    alignment: Alignment.topCenter,
+                    clipBehavior: Clip.none,
+                    children: [
+                      NavigationBar(
+                        selectedIndex: _phoneNavigationIndex,
+                        onDestinationSelected: _selectPhoneNavigation,
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.home_outlined),
+                            selectedIcon: Icon(Icons.home_rounded),
+                            label: 'Home',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.people_outline_rounded),
+                            selectedIcon: Icon(Icons.people_rounded),
+                            label: 'Customers',
+                          ),
+                          NavigationDestination(
+                            icon: SizedBox.shrink(),
+                            selectedIcon: SizedBox.shrink(),
+                            label: '',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.payments_outlined),
+                            selectedIcon: Icon(Icons.payments_rounded),
+                            label: 'Payments',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.more_horiz_rounded),
+                            selectedIcon: Icon(Icons.more_rounded),
+                            label: 'More',
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      Positioned(
+                        top: -18,
+                        child: FloatingActionButton(
+                          heroTag: 'salesman-qr',
+                          tooltip: 'Receive payment by QR',
+                          onPressed: _showPaymentQr,
+                          child: const Icon(Icons.qr_code_2_rounded),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
         );
         if (!useRail) return content;
@@ -2164,7 +2168,7 @@ class _SalesmanStatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      height: 96,
+      constraints: const BoxConstraints(minHeight: 96),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         color: background,
@@ -2179,7 +2183,7 @@ class _SalesmanStatusCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -2191,7 +2195,7 @@ class _SalesmanStatusCard extends StatelessWidget {
               Icon(icon, color: colors.onSurfaceVariant, size: 17),
             ],
           ),
-          const Spacer(),
+          const SizedBox(height: 12),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,

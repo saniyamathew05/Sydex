@@ -11,6 +11,39 @@ class ThemeController {
   static const String _legacyPreferenceKey = 'ledgerpro_theme_mode';
   static const String _legacyAccentPreferenceKey = 'ledgerpro_accent_color';
   static const String _customPrefix = 'custom:';
+  static const String _textScaleKey = 'sydex_text_scale';
+  static const String _highContrastKey = 'sydex_high_contrast';
+
+  /// Text sizes offered in Settings, multiplied with the phone's own setting.
+  static const Map<String, double> textScaleChoices = <String, double>{
+    'Normal': 1.0,
+    'Large': 1.12,
+    'Extra large': 1.25,
+  };
+
+  // Many owners read the app without glasses, so new installs start Large.
+  static final ValueNotifier<double> textScale = ValueNotifier<double>(1.12);
+  static final ValueNotifier<bool> highContrast = ValueNotifier<bool>(false);
+
+  /// Rebuilds the app when any appearance setting changes.
+  static final Listenable appearance = Listenable.merge([
+    themeMode,
+    accentColor,
+    textScale,
+    highContrast,
+  ]);
+
+  static Future<void> setTextScale(double value) async {
+    textScale.value = value;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setDouble(_textScaleKey, value);
+  }
+
+  static Future<void> setHighContrast(bool value) async {
+    highContrast.value = value;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_highContrastKey, value);
+  }
 
   /// The colour palette offered in Settings. Every colour keeps white text
   /// readable on buttons and headers. Existing names are kept so saved
@@ -57,6 +90,8 @@ class ThemeController {
         preferences.getString(_legacyAccentPreferenceKey);
     accentColor.value =
         _colorFromSaved(savedAccent) ?? accentChoices[defaultAccentName]!;
+    textScale.value = preferences.getDouble(_textScaleKey) ?? 1.12;
+    highContrast.value = preferences.getBool(_highContrastKey) ?? false;
     if (saved != null) {
       await preferences.setString(_preferenceKey, saved);
     }

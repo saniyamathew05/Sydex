@@ -1339,11 +1339,12 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                   color: t.isBounced ? _red : _green,
                 ),
                 const SizedBox(width: 7),
-                SizedBox(
-                  width: 64,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 64),
                   child: Text(
                     _relativeTime(t.transactionDate),
                     textAlign: TextAlign.right,
+                    softWrap: false,
                     style: TextStyle(color: _muted, fontSize: 12.5),
                   ),
                 ),
@@ -1823,7 +1824,7 @@ class _MetricCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,

@@ -21,6 +21,8 @@ class ColorPaletteSection extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const _ReadabilityControls(),
+                const SizedBox(height: 22),
                 Text('Mode', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -504,6 +506,88 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
           child: const Text('Use this colour'),
         ),
       ],
+    );
+  }
+}
+
+/// Text size and contrast, for people who find small grey text hard to read.
+class _ReadabilityControls extends StatelessWidget {
+  const _ReadabilityControls();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        ThemeController.textScale,
+        ThemeController.highContrast,
+      ]),
+      builder: (context, _) {
+        final current = ThemeController.textScale.value;
+        final nearest = ThemeController.textScaleChoices.values.reduce(
+          (a, b) => (a - current).abs() <= (b - current).abs() ? a : b,
+        );
+        final label = ThemeController.textScaleChoices.entries
+            .firstWhere((e) => e.value == nearest)
+            .key;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Text size',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<double>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final entry in ThemeController.textScaleChoices.entries)
+                    ButtonSegment(
+                      value: entry.value,
+                      tooltip: entry.key,
+                      label: Text(
+                        'Aa',
+                        semanticsLabel: entry.key,
+                        style: TextStyle(
+                          fontSize: 13 * entry.value,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+                selected: {nearest},
+                onSelectionChanged: (value) =>
+                    ThemeController.setTextScale(value.first),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: ThemeController.highContrast.value,
+              onChanged: ThemeController.setHighContrast,
+              title: const Text('High contrast text'),
+              subtitle: const Text(
+                'Makes grey text and outlines darker and easier to read',
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
