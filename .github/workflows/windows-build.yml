@@ -24,9 +24,9 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: Flutter 3.50.2+ requires Gradle 9.3.1, which this
+          # Pinned: newer Flutter (3.50+) requires Gradle 9.3.1, which this
           # project's Android build does not use yet.
-          flutter-version: 3.50.1
+          flutter-version: 3.47.9
 
       - name: Get dependencies
         run: flutter pub get
@@ -60,9 +60,9 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: Flutter 3.50.2+ requires Gradle 9.3.1, which this
+          # Pinned: newer Flutter (3.50+) requires Gradle 9.3.1, which this
           # project's Android build does not use yet.
-          flutter-version: 3.50.1
+          flutter-version: 3.47.9
 
       - name: Enable Windows desktop
         run: flutter config --enable-windows-desktop
