@@ -21,6 +21,7 @@ import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
 import '../../theme/horizon_tokens.dart';
 
+import '../../services/auth_service.dart';
 import '../../services/salesman_visit_service.dart';
 import '../../services/tutorial_service.dart';
 import '../settings/tutorial_screen.dart';
@@ -129,6 +130,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
     _presenceTimer?.cancel();
 
     try {
+      await AuthService.clearSessionRole();
       await supabase.auth.signOut();
     } catch (_) {
       // Continue to the login screen even if sign-out reports an error.
@@ -698,6 +700,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
     if (shouldLogout != true) return;
 
+    await AuthService.clearSessionRole();
     await supabase.auth.signOut();
 
     if (!mounted) return;
@@ -830,18 +833,52 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(
-                        'Today’s route',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.3,
-                          color: colors.onSurface,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Today’s route',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          // The name of the route the owner assigned, e.g.
+                          // "Western line", with its areas underneath.
+                          Text(
+                            (selectedRouteName?.trim().isNotEmpty ?? false)
+                                ? selectedRouteName!.trim()
+                                : selectedRouteLocations.isEmpty
+                                ? 'No route assigned yet'
+                                : 'Assigned route',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.4,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          if (selectedRouteLocations.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              selectedRouteLocations.join(', '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 12),
                     Text(
                       '$visited of ${route.length} visited',
                       style: TextStyle(

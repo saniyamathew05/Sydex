@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../widgets/entry_date_button.dart';
 
 import 'package:signature/signature.dart';
 
@@ -245,38 +246,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     _signatureController.clear();
 
     setState(() {});
-  }
-
-  Future<void> _selectDate() async {
-    final today = DateTime.now();
-
-    final picked = await showDatePicker(
-      context: context,
-
-      initialDate: _selectedDate,
-
-      firstDate: DateTime(2000),
-
-      lastDate: DateTime(today.year, today.month, today.day),
-
-      helpText: 'Select payment date',
-    );
-
-    if (picked == null || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _selectedDate = DateTime(picked.year, picked.month, picked.day);
-    });
-  }
-
-  String _formatSelectedDate() {
-    final day = _selectedDate.day.toString().padLeft(2, '0');
-
-    final month = _selectedDate.month.toString().padLeft(2, '0');
-
-    return '$day/$month/${_selectedDate.year}';
   }
 
   Future<String?> _uploadSignature() async {
@@ -703,36 +672,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
-  Widget _transactionDateSummary(
-    BuildContext context, {
-    required String label,
-    required String value,
-    required VoidCallback? onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(14)),
-        child: Row(
-          children: [
-            Icon(Icons.calendar_today_outlined, color: scheme.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: TextStyle(color: scheme.onPrimaryContainer, fontSize: 12)),
-              const SizedBox(height: 2),
-              Text(value, style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w800, fontSize: 16)),
-            ])),
-            Icon(Icons.edit_calendar_outlined, color: scheme.primary, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -765,6 +704,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
         helperText: helperText,
+        hintMaxLines: 3,
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         filled: true,
         fillColor: fieldFill,
         contentPadding: const EdgeInsets.symmetric(
@@ -798,6 +740,25 @@ class _PaymentScreenState extends State<PaymentScreen> {
         backgroundColor: colors.primary,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: EntryDateButton(
+                date: _selectedDate,
+                helpText: 'Select payment date',
+                enabled: !_isSaving,
+                onChanged: (picked) => setState(() {
+                  _selectedDate = DateTime(
+                    picked.year,
+                    picked.month,
+                    picked.day,
+                  );
+                }),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -808,13 +769,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _transactionDateSummary(
-                    context,
-                    label: 'Payment date',
-                    value: _formatSelectedDate(),
-                    onTap: _isSaving ? null : _selectDate,
-                  ),
-                  const SizedBox(height: 18),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(20),
@@ -1004,6 +958,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   if (!_splitPayment)
                     DropdownButtonFormField<String>(
                       initialValue: _paymentMethod,
+                      isExpanded: true,
                       decoration: fieldDecoration(
                         prefixIcon: const Icon(
                           Icons.account_balance_wallet_outlined,
@@ -1048,6 +1003,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               initialValue: _paymentParts[index].method,
+                              isExpanded: true,
                               decoration: fieldDecoration(
                                 labelText: 'Method ${index + 1}',
                               ),
@@ -1139,11 +1095,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: _paymentMethodNoteController,
-                    maxLines: 2,
+                    minLines: 2,
+                    maxLines: 4,
                     decoration: fieldDecoration(
                       hintText:
                           'Optional cheque number, NEFT reference, GPay note, etc.',
-                    ),
+                    ).copyWith(hintMaxLines: 4),
                   ),
                   const SizedBox(height: 22),
                   Container(

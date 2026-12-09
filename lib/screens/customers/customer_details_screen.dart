@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../widgets/entry_date_button.dart';
 
 import '../../models/customer.dart';
 
@@ -979,7 +980,22 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Edit received payment'),
+          title: EntryDialogTitle(
+            title: 'Edit received payment',
+            date: paymentDate,
+            helpText: 'Select payment date',
+            allowFuture: true,
+            onChanged: (picked) => setDialogState(() {
+              paymentDate = DateTime(
+                picked.year,
+                picked.month,
+                picked.day,
+                paymentDate.hour,
+                paymentDate.minute,
+                paymentDate.second,
+              );
+            }),
+          ),
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
@@ -1023,36 +1039,6 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: dialogContext,
-                          initialDate: paymentDate,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                          helpText: 'Select payment date',
-                        );
-                        if (picked != null) {
-                          setDialogState(() {
-                            paymentDate = DateTime(
-                              picked.year,
-                              picked.month,
-                              picked.day,
-                              paymentDate.hour,
-                              paymentDate.minute,
-                              paymentDate.second,
-                            );
-                          });
-                        }
-                      },
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Payment Date',
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
-                        ),
-                        child: Text(_formatDate(paymentDate)),
-                      ),
-                    ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       initialValue: method,
@@ -1256,7 +1242,19 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             }
 
             return AlertDialog(
-              title: const Text('Edit Sale'),
+              title: EntryDialogTitle(
+                title: 'Edit Sale',
+                date: selectedDate,
+                helpText: 'Select sale date',
+                allowFuture: true,
+                onChanged: (picked) => setDialogState(() {
+                  selectedDate = DateTime(
+                    picked.year,
+                    picked.month,
+                    picked.day,
+                  );
+                }),
+              ),
 
               content: SingleChildScrollView(
                 child: Column(
@@ -1280,40 +1278,6 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                     ),
 
                     const SizedBox(height: 16),
-
-                    InkWell(
-                      onTap: isSaving
-                          ? null
-                          : () async {
-                              final picked = await showDatePicker(
-                                context: dialogContext,
-
-                                initialDate: selectedDate,
-
-                                firstDate: DateTime(2000),
-
-                                lastDate: DateTime(2100),
-                              );
-
-                              if (picked == null) return;
-
-                              setDialogState(() {
-                                selectedDate = picked;
-                              });
-                            },
-
-                      borderRadius: BorderRadius.circular(12),
-
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Sale Date',
-
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
-                        ),
-
-                        child: Text(_formatDate(selectedDate)),
-                      ),
-                    ),
 
                     const SizedBox(height: 16),
 
@@ -1815,7 +1779,19 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             }
 
             return AlertDialog(
-              title: const Text('Return Products'),
+              title: EntryDialogTitle(
+                title: 'Return Products',
+                date: selectedDate,
+                helpText: 'Select return date',
+                allowFuture: true,
+                onChanged: (picked) => setDialogState(() {
+                  selectedDate = DateTime(
+                    picked.year,
+                    picked.month,
+                    picked.day,
+                  );
+                }),
+              ),
 
               content: SingleChildScrollView(
                 child: Column(
@@ -1851,40 +1827,6 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                     ),
 
                     const SizedBox(height: 16),
-
-                    InkWell(
-                      onTap: isSaving
-                          ? null
-                          : () async {
-                              final picked = await showDatePicker(
-                                context: dialogContext,
-
-                                initialDate: selectedDate,
-
-                                firstDate: DateTime(2000),
-
-                                lastDate: DateTime(2100),
-                              );
-
-                              if (picked == null) return;
-
-                              setDialogState(() {
-                                selectedDate = picked;
-                              });
-                            },
-
-                      borderRadius: BorderRadius.circular(12),
-
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Return Date',
-
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
-                        ),
-
-                        child: Text(_formatDate(selectedDate)),
-                      ),
-                    ),
 
                     const SizedBox(height: 16),
 
@@ -3401,11 +3343,7 @@ class _SignaturePreviewState extends State<_SignaturePreview> {
       crossAxisAlignment: CrossAxisAlignment.start,
 
       children: [
-        const Text(
-          'Signature',
-
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
+        const Text('Signature', style: TextStyle(fontWeight: FontWeight.w600)),
 
         const SizedBox(height: 8),
 

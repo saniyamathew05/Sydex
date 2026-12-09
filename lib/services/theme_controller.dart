@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persists the selected appearance and supports following the device theme.
-///
-/// ThemeMode.system means Flutter follows the operating system's brightness
-/// automatically. Keep this notifier as the single source of truth for the app.
+/// Persists the selected appearance (light, dark or device) and the app's
+/// colour. Keep these notifiers as the single source of truth for the app.
 class ThemeController {
   ThemeController._();
 
@@ -12,22 +10,35 @@ class ThemeController {
   static const String _accentPreferenceKey = 'horizon_accent_color';
   static const String _legacyPreferenceKey = 'ledgerpro_theme_mode';
   static const String _legacyAccentPreferenceKey = 'ledgerpro_accent_color';
+  static const String _customPrefix = 'custom:';
 
+  /// The colour palette offered in Settings. Every colour keeps white text
+  /// readable on buttons and headers. Existing names are kept so saved
+  /// choices from earlier versions still load.
   static const Map<String, Color> accentChoices = <String, Color>{
-    'Forest': Color(0xFF0E3B2E),
-    'Emerald': Color(0xFF125C45),
-    'Teal': Color(0xFF0E5552),
-    'Ocean': Color(0xFF1C4763),
-    'Plum': Color(0xFF55385A),
+    'Emerald': Color(0xFF13795B),
+    'Forest': Color(0xFF1B5E45),
+    'Teal': Color(0xFF0F766E),
+    'Ocean': Color(0xFF1D5FA8),
+    'Royal blue': Color(0xFF3446B8),
+    'Indigo': Color(0xFF4F46B5),
+    'Plum': Color(0xFF7A3E8E),
+    'Rose': Color(0xFFB4325A),
+    'Maroon': Color(0xFF8E2A2A),
+    'Rust': Color(0xFFB4501C),
+    'Bronze': Color(0xFF8A6116),
+    'Slate': Color(0xFF3E4C59),
   };
 
-  // Use the device setting for a fresh install unless the user has explicitly
-  // selected Light or Dark mode before.
+  static const String defaultAccentName = 'Emerald';
+
+  // Fresh installs start in Light mode; people can still pick Dark mode or
+  // follow the device in Settings.
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier<ThemeMode>(
-    ThemeMode.system,
+    ThemeMode.light,
   );
   static final ValueNotifier<Color> accentColor = ValueNotifier<Color>(
-    accentChoices['Forest']!,
+    accentChoices[defaultAccentName]!,
   );
 
   static Future<void> loadTheme() async {
@@ -37,22 +48,33 @@ class ThemeController {
         preferences.getString(_legacyPreferenceKey);
 
     themeMode.value = switch (saved) {
-      'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       'system' => ThemeMode.system,
-      // Do not force Light mode on first launch. Follow the device instead.
-      _ => ThemeMode.system,
+      _ => ThemeMode.light,
     };
     final savedAccent =
         preferences.getString(_accentPreferenceKey) ??
         preferences.getString(_legacyAccentPreferenceKey);
-    accentColor.value = accentChoices[savedAccent] ?? accentChoices['Forest']!;
+    accentColor.value =
+        _colorFromSaved(savedAccent) ?? accentChoices[defaultAccentName]!;
     if (saved != null) {
       await preferences.setString(_preferenceKey, saved);
     }
     if (savedAccent != null) {
       await preferences.setString(_accentPreferenceKey, savedAccent);
     }
+  }
+
+  static Color? _colorFromSaved(String? saved) {
+    if (saved == null) return null;
+    if (saved.startsWith(_customPrefix)) {
+      final value = int.tryParse(
+        saved.substring(_customPrefix.length),
+        radix: 16,
+      );
+      return value == null ? null : readableAccent(Color(value));
+    }
+    return accentChoices[saved];
   }
 
   static Future<void> setThemeMode(ThemeMode mode) async {
@@ -72,16 +94,45 @@ class ThemeController {
     final color = accentChoices[name];
     if (color == null) return;
     // Notify first so the entire MaterialApp repaints as soon as the user
-    // taps an accent. Persistence must not delay visual feedback.
+    // taps a colour. Persistence must not delay visual feedback.
     accentColor.value = color;
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_accentPreferenceKey, name);
   }
 
+  /// Saves any colour picked with the custom colour picker.
+  static Future<void> setCustomAccent(Color color) async {
+    final readable = readableAccent(color);
+    accentColor.value = readable;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      _accentPreferenceKey,
+      '$_customPrefix${readable.toARGB32().toRadixString(16).padLeft(8, '0')}',
+    );
+  }
+
+  /// Darkens a colour just enough that white text on it stays readable
+  /// (WCAG 4.5:1), so a very light custom pick never makes buttons unreadable.
+  static Color readableAccent(Color color) {
+    var hsl = HSLColor.fromColor(color.withValues(alpha: 1));
+    var current = hsl.toColor();
+    var guard = 0;
+    while (_contrastWithWhite(current) < 4.5 && guard < 60) {
+      hsl = hsl.withLightness((hsl.lightness - .01).clamp(0.0, 1.0));
+      current = hsl.toColor();
+      guard++;
+    }
+    return current;
+  }
+
+  static double _contrastWithWhite(Color color) =>
+      1.05 / (color.computeLuminance() + .05);
+
+  /// Name of the selected palette colour, or 'Custom'.
   static String get accentName => accentChoices.entries
       .firstWhere(
-        (entry) => entry.value.value == accentColor.value.value,
-        orElse: () => const MapEntry('Forest', Color(0xFF0E3B2E)),
+        (entry) => entry.value.toARGB32() == accentColor.value.toARGB32(),
+        orElse: () => const MapEntry('Custom', Colors.transparent),
       )
       .key;
 

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../widgets/entry_date_button.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -337,7 +338,15 @@ class _SalesmanCustomerDetailsScreenState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Return Products'),
+          title: EntryDialogTitle(
+            title: 'Return Products',
+            date: selectedDate,
+            helpText: 'Select return date',
+            allowFuture: true,
+            onChanged: (picked) => setDialogState(() {
+              selectedDate = DateTime(picked.year, picked.month, picked.day);
+            }),
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -364,38 +373,6 @@ class _SalesmanCustomerDetailsScreenState
                   ),
                 ),
                 const SizedBox(height: 12),
-                InkWell(
-                  onTap: isSaving
-                      ? null
-                      : () async {
-                          final picked = await showDatePicker(
-                            context: dialogContext,
-                            initialDate: selectedDate,
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) {
-                            setDialogState(() {
-                              selectedDate = DateTime(
-                                picked.year,
-                                picked.month,
-                                picked.day,
-                              );
-                            });
-                          }
-                        },
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Return date',
-                      prefixIcon: Icon(Icons.calendar_today_outlined),
-                    ),
-                    child: Text(
-                      '${selectedDate.day.toString().padLeft(2, '0')}/'
-                      '${selectedDate.month.toString().padLeft(2, '0')}/'
-                      '${selectedDate.year}',
-                    ),
-                  ),
-                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: notesController,

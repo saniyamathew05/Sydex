@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/entry_date_button.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/customer.dart';
@@ -115,34 +116,8 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
     await _loadCurrentBalance();
   }
 
-  Future<void> _selectDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: 'Select sale date',
-    );
-
-    if (picked == null || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _selectedDate = DateTime(picked.year, picked.month, picked.day);
-    });
-  }
-
-  String _formatSelectedDate() {
-    final day = _selectedDate.day.toString().padLeft(2, '0');
-    final month = _selectedDate.month.toString().padLeft(2, '0');
-    return '$day/$month/${_selectedDate.year}';
-  }
-
   double? _parseAmount(String value) {
-    final normalized = value
-        .replaceAll(RegExp(r'[₹,\s]'), '')
-        .trim();
+    final normalized = value.replaceAll(RegExp(r'[₹,\s]'), '').trim();
     return normalized.isEmpty ? null : double.tryParse(normalized);
   }
 
@@ -183,11 +158,11 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
 
     final possibleDuplicate =
         await DuplicateTransactionService.findPossibleDuplicate(
-      customerId: customer.id,
-      entryType: 'purchase',
-      amount: finalAmount,
-      transactionDate: _selectedDate,
-    );
+          customerId: customer.id,
+          entryType: 'purchase',
+          amount: finalAmount,
+          transactionDate: _selectedDate,
+        );
     if (possibleDuplicate != null && mounted) {
       final saveAnyway = await _confirmPossibleDuplicate(
         customer.businessName,
@@ -249,8 +224,14 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
         'Existing entry: ${candidate.transactionDate?.toLocal().toString() ?? 'Unknown date'}',
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Go back')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save anyway')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Go back'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Save anyway'),
+        ),
       ],
     ),
   );
@@ -305,44 +286,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
       );
   }
 
-  Widget _transactionDateSummary(
-    BuildContext context, {
-    required String label,
-    required String value,
-    required VoidCallback? onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: scheme.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.calendar_today_outlined, color: scheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(color: scheme.onPrimaryContainer, fontSize: 12)),
-                  const SizedBox(height: 2),
-                  Text(value, style: TextStyle(color: scheme.onPrimaryContainer, fontWeight: FontWeight.w800, fontSize: 16)),
-                ],
-              ),
-            ),
-            Icon(Icons.edit_calendar_outlined, color: scheme.primary, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -357,6 +300,26 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
           'New Sale',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: EntryDateButton(
+                date: _selectedDate,
+                helpText: 'Select sale date',
+                enabled: !_isSaving,
+                allowFuture: true,
+                onChanged: (picked) => setState(() {
+                  _selectedDate = DateTime(
+                    picked.year,
+                    picked.month,
+                    picked.day,
+                  );
+                }),
+              ),
+            ),
+          ),
+        ],
       ),
 
       body: SafeArea(
@@ -375,8 +338,8 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          Colors.orange.shade700,
-                          Colors.orange.shade400,
+                          Color.lerp(colorScheme.primary, Colors.black, .12)!,
+                          colorScheme.primary,
                         ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
@@ -385,13 +348,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                     ),
                     child: Row(
                       children: [
-                  _transactionDateSummary(
-                    context,
-                    label: 'Sale date',
-                    value: _formatSelectedDate(),
-                    onTap: _isSaving ? null : _selectDate,
-                  ),
-                  const SizedBox(height: 18),
                         Container(
                           width: 58,
                           height: 58,
@@ -668,7 +624,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide(
-                          color: Colors.orange.shade700,
+                          color: colorScheme.primary,
                           width: 2,
                         ),
                       ),
@@ -693,6 +649,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       hintText: '0.00',
                       prefixText: '₹ ',
                       prefixIcon: const Icon(Icons.payments_outlined),
+                      helperMaxLines: 3,
                       helperText:
                           'Leave blank for no discount. Discount: ₹${((double.tryParse(_amountController.text.trim()) ?? 0) - (double.tryParse(_finalAmountController.text.trim().isEmpty ? _amountController.text.trim() : _finalAmountController.text.trim()) ?? 0)).clamp(0, double.infinity).toStringAsFixed(2)} · This amount is added to the balance.',
                       filled: true,
@@ -710,40 +667,8 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide(
-                          color: Colors.orange.shade700,
+                          color: colorScheme.primary,
                           width: 2,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  InkWell(
-                    onTap: _isSaving ? null : _selectDate,
-                    borderRadius: BorderRadius.circular(16),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Change sale date',
-                        prefixIcon: const Icon(Icons.calendar_today_outlined),
-                        filled: true,
-                        fillColor: colorScheme.surfaceContainerHighest,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(
-                            color: colorScheme.outline.withValues(alpha: 0.08),
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        _formatSelectedDate(),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -778,7 +703,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
                         borderSide: BorderSide(
-                          color: Colors.orange.shade700,
+                          color: colorScheme.primary,
                           width: 2,
                         ),
                       ),
@@ -792,7 +717,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(13),
                     decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.07),
+                      color: colorScheme.primary.withValues(alpha: 0.07),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -801,7 +726,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                         Icon(
                           Icons.info_outline_rounded,
                           size: 18,
-                          color: Colors.orange.shade800,
+                          color: colorScheme.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -826,7 +751,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                     child: FilledButton.icon(
                       onPressed: _isSaving ? null : _savePurchase,
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.orange.shade700,
+                        backgroundColor: colorScheme.primary,
                       ),
                       icon: _isSaving
                           ? const SizedBox(

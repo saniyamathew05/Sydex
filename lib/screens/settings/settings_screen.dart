@@ -4,9 +4,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../main.dart';
 
-import '../../services/theme_controller.dart';
+import '../../services/auth_service.dart';
 
 import 'business_information_screen.dart';
+
+import 'color_palette_section.dart';
 
 import 'payment_settings_screen.dart';
 
@@ -66,6 +68,7 @@ class SettingsScreen extends StatelessWidget {
 
     if (shouldLogout != true) return;
 
+    await AuthService.clearSessionRole();
     await Supabase.instance.client.auth.signOut();
 
     if (!context.mounted) return;
@@ -116,103 +119,7 @@ class SettingsScreen extends StatelessWidget {
 
           const _SettingsSectionTitle(title: 'APPEARANCE'),
 
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: ThemeController.themeMode,
-
-            builder: (context, mode, _) {
-              return RadioGroup<ThemeMode>(
-                groupValue: mode,
-                onChanged: (value) {
-                  if (value != null) {
-                    ThemeController.setTheme(value);
-                  }
-                },
-                child: Column(
-                  children: [
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.light,
-                      secondary: const Icon(Icons.light_mode_outlined),
-                      title: const Text('Light mode'),
-                    ),
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.dark,
-                      secondary: const Icon(Icons.dark_mode_outlined),
-                      title: const Text('Dark mode'),
-                    ),
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.system,
-                      secondary: const Icon(Icons.brightness_auto_outlined),
-                      title: const Text('Use device setting'),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          if (isOwner)
-            ValueListenableBuilder<Color>(
-              valueListenable: ThemeController.accentColor,
-              builder: (context, selected, _) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Brand accent',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Choose the primary color used across this device.',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: ThemeController.accentChoices.entries.map((
-                        entry,
-                      ) {
-                        final isSelected = entry.value.value == selected.value;
-                        return Tooltip(
-                          message: entry.key,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(18),
-                            onTap: () => ThemeController.setAccent(entry.key),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: entry.value,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? Theme.of(context).colorScheme.onSurface
-                                      : Colors.transparent,
-                                  width: 2,
-                                ),
-                              ),
-                              child: isSelected
-                                  ? const Icon(
-                                      Icons.check_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          const ColorPaletteSection(),
 
           const Divider(),
 

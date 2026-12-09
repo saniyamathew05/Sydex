@@ -36,16 +36,20 @@ Future<void> main() async {
     publishableKey: supabasePublishableKey,
   );
 
-  // Sessions are intentionally not restored across app launches. This keeps
-  // a closed/shared device from reopening the last business account, even if
-  // the operating system terminated the process before lifecycle cleanup ran.
-  // Preserve a web confirmation callback long enough for AuthGate to exchange
-  // its one-time code for a session. Other launches still start signed out.
+  // Owner sessions are not restored across app launches, so a closed
+  // shop computer or shared phone never reopens the business account. This
+  // also covers closes where the OS ended the process before lifecycle
+  // cleanup ran. Salesmen stay signed in so a phone that Android closes in
+  // the background does not log them out in the middle of a route.
+  // A web confirmation callback is preserved long enough for AuthGate to
+  // exchange its one-time code for a session.
   final hasConfirmationCode =
       kIsWeb && Uri.base.queryParameters['code']?.trim().isNotEmpty == true;
   final hasPendingGoogleSignIn = await AuthService.hasPendingGoogleSignIn();
-  if (!hasConfirmationCode && !hasPendingGoogleSignIn) {
+  final keepSession = await AuthService.keepsSessionAfterClose();
+  if (!hasConfirmationCode && !hasPendingGoogleSignIn && !keepSession) {
     try {
+      await AuthService.clearSessionRole();
       await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
     } catch (error) {
       debugPrint('Could not clear the previous local session: $error');
@@ -100,7 +104,10 @@ class _BusinessPaymentAppState extends State<BusinessPaymentApp>
   Future<void> _performSignOutOnClose() async {
     final auth = Supabase.instance.client.auth;
     if (auth.currentSession == null) return;
+    // Only owners are signed out when the app is fully closed.
+    if (await AuthService.keepsSessionAfterClose()) return;
     try {
+      await AuthService.clearSessionRole();
       await auth.signOut(scope: SignOutScope.local);
     } catch (error) {
       // The launch-time logout below also covers forced closes and shutdowns
@@ -255,6 +262,7 @@ class _AuthGateState extends State<AuthGate> {
       }
 
       final role = profile['role'] as String;
+      await AuthService.rememberSessionRole(role);
 
       final name = profile['name'] as String;
 
@@ -456,20 +464,20 @@ class WelcomeScreen extends StatelessWidget {
             ),
           ],
         ),
-        if (isWide) const Spacer() else const SizedBox(height: 22),
+        if (isWide) const Spacer() else const SizedBox(height: 20),
         Container(width: 28, height: 2, color: HorizonTokens.brassSoft),
-        SizedBox(height: isWide ? 22 : 16),
+        SizedBox(height: isWide ? 22 : 14),
         Text(
           'Your business.\nBeautifully balanced.',
           style: TextStyle(
             color: Colors.white,
-            fontSize: isWide ? 48 : 34,
+            fontSize: isWide ? 48 : (isCompactPhone ? 28 : 31),
             height: 1.02,
             letterSpacing: isWide ? -2 : -1.3,
             fontWeight: FontWeight.w600,
           ),
         ),
-        SizedBox(height: isWide ? 18 : 12),
+        SizedBox(height: isWide ? 18 : 10),
         Text(
           'A clear view of collections, balances, and customers.',
           style: TextStyle(
@@ -483,8 +491,8 @@ class WelcomeScreen extends StatelessWidget {
           _WelcomeFeatureCarousel(accent: accent),
           const Spacer(),
         ] else ...[
-          const SizedBox(height: 18),
-          _MobileWelcomeBenefits(compact: isCompactPhone),
+          const SizedBox(height: 20),
+          _WelcomeFeatureCarousel(accent: accent, height: 282),
         ],
       ],
     );
@@ -575,62 +583,25 @@ class WelcomeScreen extends StatelessWidget {
                   Expanded(child: actions),
                 ],
               )
-            : Column(
-                children: [
-                  Expanded(flex: 6, child: hero),
-                  Expanded(flex: 5, child: actions),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-class _MobileWelcomeBenefits extends StatelessWidget {
-  const _MobileWelcomeBenefits({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final items = [
-      (Icons.people_alt_outlined, 'Customers'),
-      (Icons.payments_outlined, 'Collections'),
-      (Icons.receipt_long_outlined, 'Ledger'),
-    ];
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: items
-          .map(
-            (item) => Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 9 : 11,
-                vertical: compact ? 6 : 8,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .06),
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(color: Colors.white.withValues(alpha: .16)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(item.$1, size: 15, color: Colors.white),
-                  const SizedBox(width: 6),
-                  Text(
-                    item.$2,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+            : LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          hero,
+                          Expanded(child: actions),
+                        ],
+                      ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          )
-          .toList(),
+      ),
     );
   }
 }
@@ -646,8 +617,9 @@ enum _WelcomePreview {
 }
 
 class _WelcomeFeatureCarousel extends StatefulWidget {
-  const _WelcomeFeatureCarousel({required this.accent});
+  const _WelcomeFeatureCarousel({required this.accent, this.height = 260});
   final Color accent;
+  final double height;
 
   @override
   State<_WelcomeFeatureCarousel> createState() =>
@@ -1110,7 +1082,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
   Widget build(BuildContext context) => Column(
     children: [
       SizedBox(
-        height: 260,
+        height: widget.height,
         child: PageView.builder(
           controller: _controller,
           itemCount: _features.length,
@@ -1358,6 +1330,7 @@ class _LoginScreenState extends State<LoginScreen>
       final name = profile['name'] as String;
 
       final role = profile['role'] as String;
+      await AuthService.rememberSessionRole(role);
 
       if (!mounted) return;
 

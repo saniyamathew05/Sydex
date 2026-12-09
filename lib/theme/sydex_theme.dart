@@ -168,11 +168,6 @@ abstract final class SydexTheme {
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 20,
-        titleTextStyle: textTheme.titleLarge?.copyWith(
-          fontSize: 19,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.4,
-        ),
         iconTheme: IconThemeData(color: text, size: 22),
         actionsIconTheme: IconThemeData(color: text, size: 22),
         shape: Border(bottom: BorderSide(color: border)),

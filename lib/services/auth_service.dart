@@ -13,6 +13,10 @@ class AuthService {
       'io.ledgerpro.ledgerpro://login-callback';
   static const _oauthAttemptLifetime = Duration(minutes: 10);
 
+  /// Role of the account signed in on this device. Salesmen stay signed in
+  /// across app restarts; owners are signed out when the app is closed.
+  static const _sessionRoleKey = 'sydex_session_role';
+
   static final SupabaseClient _supabase = Supabase.instance.client;
 
   static User? get currentUser => _supabase.auth.currentUser;
@@ -100,7 +104,28 @@ class AuthService {
     await _supabase.rpc('clear_own_force_logout');
   }
 
+  static Future<void> rememberSessionRole(String role) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_sessionRoleKey, role);
+  }
+
+  static Future<String?> sessionRole() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_sessionRoleKey);
+  }
+
+  static Future<void> clearSessionRole() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_sessionRoleKey);
+  }
+
+  /// Salesmen keep their session when the app is closed or killed by the
+  /// phone in the background. Owners (and unknown sessions) do not.
+  static Future<bool> keepsSessionAfterClose() async =>
+      await sessionRole() == 'salesman';
+
   static Future<void> signOut() async {
+    await clearSessionRole();
     await clearPendingGoogleSignIn();
     await _supabase.auth.signOut();
   }

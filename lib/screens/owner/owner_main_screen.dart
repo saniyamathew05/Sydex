@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/entry_date_button.dart';
 import '../../services/currency_formatter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -2278,7 +2279,22 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Edit received payment'),
+          title: EntryDialogTitle(
+            title: 'Edit received payment',
+            date: paymentDate,
+            helpText: 'Select payment date',
+            allowFuture: true,
+            onChanged: (picked) => setDialogState(() {
+              paymentDate = DateTime(
+                picked.year,
+                picked.month,
+                picked.day,
+                paymentDate.hour,
+                paymentDate.minute,
+                paymentDate.second,
+              );
+            }),
+          ),
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
@@ -2320,36 +2336,6 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: dialogContext,
-                          initialDate: paymentDate,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                          helpText: 'Select payment date',
-                        );
-                        if (picked != null) {
-                          setDialogState(() {
-                            paymentDate = DateTime(
-                              picked.year,
-                              picked.month,
-                              picked.day,
-                              paymentDate.hour,
-                              paymentDate.minute,
-                              paymentDate.second,
-                            );
-                          });
-                        }
-                      },
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Payment Date',
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
-                        ),
-                        child: Text(_formatDate(paymentDate)),
-                      ),
-                    ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       initialValue: method,
