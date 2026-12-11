@@ -15,7 +15,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sydex/main.dart';
 import 'package:sydex/screens/owner/owner_main_screen.dart';
 import 'package:sydex/screens/salesman/salesman_home.dart';
-import 'package:sydex/services/session_policy.dart';
 import 'package:sydex/theme/sydex_theme.dart';
 import 'package:sydex/theme/workspace_theme.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -208,7 +207,6 @@ void main() {
         expect(find.byTooltip('Back'), findsNothing, reason: tab);
         await tester.binding.handlePopRoute();
         await _settle(tester);
-        expect(SessionPolicy.signsOutWhenIdle, role == 'owner');
         expect(find.byType(screen), findsOneWidget, reason: tab);
         expect(find.byType(WelcomeScreen), findsNothing, reason: tab);
         expect(closedTheApp(), isFalse, reason: tab);

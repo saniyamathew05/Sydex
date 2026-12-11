@@ -16,6 +16,25 @@ class AuthService {
 
   static final SupabaseClient _supabase = Supabase.instance.client;
 
+  static const _sessionRoleKey = 'sydex_session_role';
+
+  static Future<void> rememberSessionRole(String role) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_sessionRoleKey, role);
+  }
+
+  static Future<void> clearSessionRole() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_sessionRoleKey);
+  }
+
+  /// Salesmen keep their session when the app is closed or killed by the
+  /// phone in the background. Owners (and unknown sessions) do not.
+  static Future<bool> keepsSessionAfterClose() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_sessionRoleKey) == 'salesman';
+  }
+
   static User? get currentUser => _supabase.auth.currentUser;
 
   static Future<AuthResponse> signIn({
@@ -105,6 +124,7 @@ class AuthService {
   }
 
   static Future<void> signOut() async {
+    await clearSessionRole();
     await clearPendingGoogleSignIn();
     await _supabase.auth.signOut();
   }

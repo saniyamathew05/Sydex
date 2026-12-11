@@ -4,7 +4,6 @@ import '../../widgets/profile_avatar.dart';
 import '../../widgets/root_back_guard.dart';
 import '../../services/owner_display_settings.dart';
 import '../../services/profile_store.dart';
-import '../../services/session_policy.dart';
 import '../../services/supabase_pagination.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 // Optional owner helpers remain available for compatibility with older layouts.
@@ -62,7 +61,6 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
   @override
   void initState() {
     super.initState();
-    SessionPolicy.signsOutWhenIdle = true;
     ProfileStore.name.addListener(_refresh);
     OwnerDisplaySettings.values.addListener(_refresh);
     _openStartPage();
