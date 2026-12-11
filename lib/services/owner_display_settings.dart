@@ -90,8 +90,8 @@ class OwnerDisplaySettings {
     DisplayOption(
       ledgerBalance,
       'Payment ledger',
-      'Pending balance',
-      'What each customer owes now',
+      'Remaining balance',
+      'What the customer still owes after each payment',
     ),
   ];
 

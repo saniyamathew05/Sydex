@@ -2146,8 +2146,11 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
       TransactionService.getCustomerBalance(customerId);
 
   /// What the customer owes now, whatever the entry on that row was.
-  Widget _balanceCell(String customerId, ColorScheme colors) {
-    final balance = _balanceOf(customerId);
+  Widget _balanceCell(String customerId, ColorScheme colors) =>
+      _balanceAmountCell(_balanceOf(customerId), colors);
+
+  /// A balance figure, with "Advance" under it when the customer is in credit.
+  Widget _balanceAmountCell(double balance, ColorScheme colors) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
@@ -2175,6 +2178,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     return balance < 0
         ? 'Advance ${_money(balance.abs())}'
         : 'Pending balance ${_money(balance)}';
+  }
+
+  /// The customer's balance right after this payment.
+  String _remainingLine(PaymentTransaction payment) {
+    final balance = payment.remainingBalance;
+    return balance < 0
+        ? 'Advance after payment ${_money(balance.abs())}'
+        : 'Remaining balance ${_money(balance)}';
   }
 
   Widget _desktopRefusedRow(Map<String, dynamic> row, ColorScheme colors) =>
@@ -2561,7 +2572,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           if (_showBalance)
             const SizedBox(
               width: 136,
-              child: Text('PENDING BALANCE', textAlign: TextAlign.right),
+              child: Text('REMAINING BALANCE', textAlign: TextAlign.right),
             ),
           const SizedBox(
             width: 84,
@@ -2611,7 +2622,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
-      balance: _balanceCell(payment.customerId, colors),
+      balance: _balanceAmountCell(payment.remainingBalance, colors),
       actions: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -2944,8 +2955,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                                 : null,
                                             showRole: _showRole,
                                             balance: _showBalance
-                                                ? _balanceLine(
-                                                    entry.payment!.customerId,
+                                                ? _remainingLine(
+                                                    entry.payment!,
                                                   )
                                                 : null,
                                             displayedReceived:

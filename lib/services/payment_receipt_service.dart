@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/transaction.dart';
+import 'currency_formatter.dart';
 import 'payment_method_breakdown.dart';
 
 class PaymentReceiptService {
@@ -48,16 +49,42 @@ class PaymentReceiptService {
     Uint8List? signatureBytes,
   }) => _buildReceiptImage(payment, signatureBytes: signatureBytes);
 
+  /// The business shown at the top of the receipt: the name saved in
+  /// Business information, else the company name, else "Sydex".
+  static Future<String> _receiptBusinessName() async {
+    try {
+      final settings = await _supabase
+          .from('business_settings')
+          .select('business_name')
+          .limit(1)
+          .maybeSingle();
+      final name = settings?['business_name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) return name;
+    } catch (_) {}
+    try {
+      final company = await _supabase
+          .from('companies')
+          .select('name')
+          .limit(1)
+          .maybeSingle();
+      final name = company?['name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) return name;
+    } catch (_) {}
+    return 'Sydex';
+  }
+
   static Future<Uint8List> _buildReceiptImage(
     PaymentTransaction payment, {
     Uint8List? signatureBytes,
   }) async {
+    final businessName = await _receiptBusinessName();
     const width = 840;
     final split = PaymentMethodBreakdown.parseOrdered(
       payment.paymentMethodNote,
     );
     // Each part of a split payment gets its own line.
-    final extra = split.length > 1 ? split.length * 44.0 + 12 - 56 : 0.0;
+    // The highlighted remaining-balance box takes 76px more than a plain row.
+    final extra = (split.length > 1 ? split.length * 44.0 + 12 - 56 : 0.0) + 76;
     final height = (1260 + extra).toInt();
     const green = Color(0xFF141414);
     const ink = Color(0xFF1C1C1C);
@@ -88,7 +115,7 @@ class PaymentReceiptService {
 
     _drawText(
       canvas,
-      'ABS controls',
+      businessName,
       76,
       78,
       680,
@@ -248,17 +275,38 @@ class PaymentReceiptService {
       valueColor: ink,
     );
     y += 56;
-    _drawRow(
-      canvas,
-      payment.remainingBalance < 0
-          ? 'Advance after payment'
-          : 'Balance after payment',
-      _money(payment.remainingBalance.abs()),
-      y,
-      labelColor: muted,
-      valueColor: ink,
+    // The customer's remaining balance after this payment, shown as clearly
+    // as the amount received so the customer always sees what is still due.
+    final remaining = payment.remainingBalance;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(64, y, 712, 100),
+        const Radius.circular(18),
+      ),
+      Paint()..color = const Color(0xFFF1F0ED),
     );
-    y += 56;
+    _drawText(
+      canvas,
+      remaining < 0 ? 'ADVANCE AFTER PAYMENT' : 'REMAINING BALANCE',
+      88,
+      y + 18,
+      360,
+      color: green,
+      size: 16,
+      weight: FontWeight.w700,
+    );
+    _drawText(
+      canvas,
+      _money(remaining.abs()),
+      440,
+      y + 14,
+      300,
+      color: green,
+      size: 33,
+      weight: FontWeight.w800,
+      alignRight: true,
+    );
+    y += 132;
 
     final methodNote = PaymentMethodBreakdown.noteText(
       payment.paymentMethodNote,
@@ -456,7 +504,7 @@ class PaymentReceiptService {
     );
   }
 
-  static String _money(double amount) => '₹${amount.toStringAsFixed(2)}';
+  static String _money(double amount) => CurrencyFormatter.rupees(amount);
 
   static String _methodName(String method) {
     if (method.trim().isEmpty) return 'Not specified';
