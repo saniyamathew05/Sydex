@@ -99,6 +99,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Make unzip available
+        # Some Windows runner images no longer ship unzip, which the Flutter
+        # setup step needs.
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
