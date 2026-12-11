@@ -19,6 +19,7 @@ import '../../services/business_date_service.dart';
 import '../../services/duplicate_transaction_service.dart';
 import '../../services/payment_service.dart';
 import '../../services/signature_service.dart';
+import '../../widgets/entry_date_button.dart';
 import '../../widgets/sydex_ui.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -300,38 +301,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     controller.clear();
 
     setState(() {});
-  }
-
-  Future<void> _selectDate() async {
-    final today = DateTime.now();
-
-    final picked = await showDatePicker(
-      context: context,
-
-      initialDate: _selectedDate,
-
-      firstDate: DateTime(2000),
-
-      lastDate: DateTime(today.year, today.month, today.day),
-
-      helpText: 'Select payment date',
-    );
-
-    if (picked == null || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _selectedDate = DateTime(picked.year, picked.month, picked.day);
-    });
-  }
-
-  String _formatSelectedDate() {
-    final day = _selectedDate.day.toString().padLeft(2, '0');
-
-    final month = _selectedDate.month.toString().padLeft(2, '0');
-
-    return '$day/$month/${_selectedDate.year}';
   }
 
   Future<String?> _uploadSignature() async {
@@ -761,36 +730,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     );
   }
 
-  Widget _transactionDateSummary(
-    BuildContext context, {
-    required String label,
-    required String value,
-    required VoidCallback? onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: scheme.outlineVariant)),
-        child: Row(
-          children: [
-            Icon(Icons.calendar_today_outlined, color: scheme.onSurface),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-              const SizedBox(height: 2),
-              Text(value, style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w600, fontSize: 15)),
-            ])),
-            Icon(Icons.edit_calendar_outlined, color: scheme.onSurfaceVariant, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -824,6 +763,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ],
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: EntryDateButton(
+              date: _selectedDate,
+              helpText: 'Select payment date',
+              enabled: !_isSaving,
+              onChanged: (picked) => setState(
+                () => _selectedDate = DateTime(
+                  picked.year,
+                  picked.month,
+                  picked.day,
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: _isLoadingBalance
@@ -903,16 +857,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SydexReveal(
-                    index: 1,
-                    child: _transactionDateSummary(
-                      context,
-                      label: 'Payment date',
-                      value: _formatSelectedDate(),
-                      onTap: _isSaving ? null : _selectDate,
                     ),
                   ),
                   if (widget.offerLocation &&
@@ -1102,7 +1046,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           for (final (title, controller) in [
                             (
                               _salesmanSigns
-                                  ? 'Customer signature · required'
+                                  ? 'Signature · required'
                                   : 'Signature · required',
                               _signatureController,
                             ),

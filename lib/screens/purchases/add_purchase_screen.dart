@@ -8,6 +8,7 @@ import '../../services/currency_formatter.dart';
 import '../../services/salesman_visit_service.dart';
 import '../../services/business_date_service.dart';
 import '../../services/duplicate_transaction_service.dart';
+import '../../widgets/entry_date_button.dart';
 import '../../widgets/sydex_ui.dart';
 
 class AddPurchaseScreen extends StatefulWidget {
@@ -116,30 +117,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
     });
 
     await _loadCurrentBalance();
-  }
-
-  Future<void> _selectDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: 'Select sale date',
-    );
-
-    if (picked == null || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _selectedDate = DateTime(picked.year, picked.month, picked.day);
-    });
-  }
-
-  String _formatSelectedDate() {
-    final day = _selectedDate.day.toString().padLeft(2, '0');
-    final month = _selectedDate.month.toString().padLeft(2, '0');
-    return '$day/$month/${_selectedDate.year}';
   }
 
   double? _parseAmount(String value) {
@@ -318,44 +295,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
       );
   }
 
-  Widget _transactionDateSummary(
-    BuildContext context, {
-    required String label,
-    required String value,
-    required VoidCallback? onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: scheme.primaryContainer,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.calendar_today_outlined, color: scheme.onSurface),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-                  const SizedBox(height: 2),
-                  Text(value, style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w600, fontSize: 15)),
-                ],
-              ),
-            ),
-            Icon(Icons.edit_calendar_outlined, color: scheme.onSurfaceVariant, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -385,6 +324,23 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
             ),
           ],
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: EntryDateButton(
+              date: _selectedDate,
+              helpText: 'Select sale date',
+              enabled: !_isSaving,
+              onChanged: (picked) => setState(
+                () => _selectedDate = DateTime(
+                  picked.year,
+                  picked.month,
+                  picked.day,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         bottom: false,
@@ -510,16 +466,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                         prefixText: '₹ ',
                         helperText: 'This amount is added to the balance.',
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SydexReveal(
-                    index: 3,
-                    child: _transactionDateSummary(
-                      context,
-                      label: 'Sale date',
-                      value: _formatSelectedDate(),
-                      onTap: _isSaving ? null : _selectDate,
                     ),
                   ),
                   const SizedBox(height: 14),
