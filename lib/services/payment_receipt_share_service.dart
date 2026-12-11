@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/customer.dart';
 import '../models/transaction.dart';
+import 'currency_formatter.dart';
 import 'payment_receipt_service.dart';
 import 'transaction_service.dart';
 
@@ -138,9 +139,17 @@ class PaymentReceiptShareService {
     if (shouldShare != true || !context.mounted) return;
     final shareBox = context.findRenderObject() as RenderBox?;
     final filename = 'payment-receipt-${payment.id}.png';
+    final remaining = payment.remainingBalance;
+    final caption =
+        'Payment received from ${customer.businessName}: '
+        '${CurrencyFormatter.rupees(payment.actualAmountReceived)}.\n'
+        '${remaining < 0 ? 'Advance / credit with us' : 'Remaining balance'}: '
+        '${CurrencyFormatter.rupees(remaining.abs())}.\n'
+        'Thank you.';
     await SharePlus.instance.share(
       ShareParams(
         title: 'Payment receipt',
+        text: caption,
         files: [XFile.fromData(image, mimeType: 'image/png')],
         // XFile.fromData's name is ignored on most platforms. Keep the
         // PNG extension on the actual shared file so WhatsApp opens it as

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/transaction.dart';
+import 'currency_formatter.dart';
 
 class PaymentReceiptService {
   PaymentReceiptService._();
@@ -227,15 +228,38 @@ class PaymentReceiptService {
       valueColor: ink,
     );
     y += 56;
-    _drawRow(
-      canvas,
-      'Balance after payment',
-      _money(payment.remainingBalance),
-      y,
-      labelColor: muted,
-      valueColor: ink,
+    // The customer's remaining balance after this payment, shown as clearly
+    // as the amount received so the customer always sees what is still due.
+    final remaining = payment.remainingBalance;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(64, y, 712, 100),
+        const Radius.circular(18),
+      ),
+      Paint()..color = const Color(0xFFF1EFEA),
     );
-    y += 56;
+    _drawText(
+      canvas,
+      remaining < 0 ? 'ADVANCE / CREDIT' : 'REMAINING BALANCE',
+      88,
+      y + 18,
+      360,
+      color: ink,
+      size: 16,
+      weight: FontWeight.w700,
+    );
+    _drawText(
+      canvas,
+      _money(remaining.abs()),
+      440,
+      y + 14,
+      300,
+      color: ink,
+      size: 33,
+      weight: FontWeight.w800,
+      alignRight: true,
+    );
+    y += 128;
 
     final methodNote = payment.paymentMethodNote.trim();
     if (methodNote.isNotEmpty && y < 890) {
@@ -425,7 +449,7 @@ class PaymentReceiptService {
     );
   }
 
-  static String _money(double amount) => '₹${amount.toStringAsFixed(2)}';
+  static String _money(double amount) => CurrencyFormatter.rupees(amount);
 
   static String _methodName(String method) {
     if (method.trim().isEmpty) return 'Not specified';

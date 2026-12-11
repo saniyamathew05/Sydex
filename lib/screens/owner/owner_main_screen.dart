@@ -2500,6 +2500,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               child: Text('Amount', textAlign: TextAlign.right),
             ),
             SizedBox(
+              width: 140,
+              child: Text('Remaining balance', textAlign: TextAlign.right),
+            ),
+            SizedBox(
               width: 76,
               child: Text('Actions', textAlign: TextAlign.right),
             ),
@@ -2566,6 +2570,17 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 fontWeight: FontWeight.w800,
                 color: colors.primary,
               ),
+            ),
+          ),
+          SizedBox(
+            width: 140,
+            child: Text(
+              // The customer's balance right after this payment.
+              CurrencyFormatter.balanceAfter(payment.remainingBalance),
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
           SizedBox(
@@ -3203,6 +3218,19 @@ class _PaymentTile extends StatelessWidget {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 6),
+                  Text(
+                    payment.remainingBalance < 0
+                        ? CurrencyFormatter.balanceAfter(
+                            payment.remainingBalance,
+                          )
+                        : 'Remaining balance: ${CurrencyFormatter.rupees(payment.remainingBalance)}',
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ],
               ),
             ),
