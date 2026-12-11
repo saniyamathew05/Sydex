@@ -9,7 +9,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/owner/owner_main_screen.dart';
 
 import 'screens/salesman/salesman_home.dart';
-import 'screens/onboarding/onboarding_screen.dart';
 
 import 'services/theme_controller.dart';
 import 'services/history_display_settings.dart';
@@ -68,7 +67,6 @@ Future<void> main() async {
   await ProfileStore.loadDevice();
   await CurrencyFormatter.load();
   await BusinessDateService.load();
-  await OnboardingStore.load();
 
   runApp(const BusinessPaymentApp());
 }
@@ -341,9 +339,6 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_emailConfirmed) return const EmailConfirmedScreen();
-    if (!OnboardingStore.seen.value && !isLoading) {
-      return OnboardingScreen(onFinished: () => setState(() {}));
-    }
     if (isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
