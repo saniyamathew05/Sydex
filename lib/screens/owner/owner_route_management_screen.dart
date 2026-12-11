@@ -3039,7 +3039,7 @@ class _OwnerRouteManagementScreenState
                   TileLayer(
                     urlTemplate:
                         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.horizon.horizon',
+                    userAgentPackageName: 'com.sydex.sydex',
                   ),
                   if (points.isNotEmpty)
                     MarkerLayer(

@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class CurrencyFormatter {
   CurrencyFormatter._();
 
-  static const _preferenceKey = 'horizon_currency_code';
+  static const _preferenceKey = 'sydex_currency_code';
   static String _activeCurrencyCode = 'INR';
 
   static Future<void> load() async {

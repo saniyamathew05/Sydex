@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 /// One deep evergreen carries the brand, brass is reserved for a single
 /// marker (the balance hero and the active navigation item), and semantic
 /// colours only ever appear on figures and badges, never as tile fills.
-abstract final class HorizonTokens {
+abstract final class SydexTokens {
   static const fontFamily = 'SchibstedGrotesk';
 
   // Brand

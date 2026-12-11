@@ -273,7 +273,7 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               body: Row(
                 children: [
-                  _HorizonDesktopSidebar(
+                  _SydexDesktopSidebar(
                     userName: widget.userName,
                     selectedIndex: _selectedIndex,
                     onSelected: (index) =>
@@ -344,8 +344,8 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
   }
 }
 
-// Responsive desktop navigation, inspired by the supplied Horizon reference.
-class _HorizonDesktopSidebar extends StatelessWidget {
+// Responsive desktop navigation, inspired by the supplied Sydex reference.
+class _SydexDesktopSidebar extends StatelessWidget {
   final String userName;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
@@ -354,7 +354,7 @@ class _HorizonDesktopSidebar extends StatelessWidget {
   final VoidCallback onSalesmen;
   final VoidCallback onRouteMap;
 
-  const _HorizonDesktopSidebar({
+  const _SydexDesktopSidebar({
     required this.userName,
     required this.selectedIndex,
     required this.onSelected,

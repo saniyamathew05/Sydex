@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-class HorizonMotion {
+class SydexMotion {
   static const quick = Duration(milliseconds: 110);
   static const standard = Duration(milliseconds: 180);
   static const navigation = Duration(milliseconds: 260);
@@ -10,8 +10,8 @@ class HorizonMotion {
   static const emphasizedCurve = Curves.easeInOutCubic;
 }
 
-class HorizonFadeSlide extends StatelessWidget {
-  const HorizonFadeSlide({
+class SydexFadeSlide extends StatelessWidget {
+  const SydexFadeSlide({
     super.key,
     required this.child,
     this.delay = Duration.zero,
@@ -25,8 +25,8 @@ class HorizonFadeSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin: 0, end: 1),
-    duration: HorizonMotion.navigation + delay,
-    curve: HorizonMotion.curve,
+    duration: SydexMotion.navigation + delay,
+    curve: SydexMotion.curve,
     builder: (context, value, child) => Opacity(
       opacity: value,
       child: Transform.translate(
@@ -41,8 +41,8 @@ class HorizonFadeSlide extends StatelessWidget {
   );
 }
 
-class HorizonPressable extends StatefulWidget {
-  const HorizonPressable({
+class SydexPressable extends StatefulWidget {
+  const SydexPressable({
     super.key,
     required this.child,
     required this.onTap,
@@ -54,10 +54,10 @@ class HorizonPressable extends StatefulWidget {
   final BorderRadius borderRadius;
 
   @override
-  State<HorizonPressable> createState() => _HorizonPressableState();
+  State<SydexPressable> createState() => _SydexPressableState();
 }
 
-class _HorizonPressableState extends State<HorizonPressable> {
+class _SydexPressableState extends State<SydexPressable> {
   bool _pressed = false;
 
   @override
@@ -80,8 +80,8 @@ class _HorizonPressableState extends State<HorizonPressable> {
           },
     child: AnimatedScale(
       scale: _pressed ? .985 : 1,
-      duration: HorizonMotion.quick,
-      curve: HorizonMotion.curve,
+      duration: SydexMotion.quick,
+      curve: SydexMotion.curve,
       child: ClipRRect(borderRadius: widget.borderRadius, child: widget.child),
     ),
   );

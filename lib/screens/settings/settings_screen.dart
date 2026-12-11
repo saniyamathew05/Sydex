@@ -20,7 +20,7 @@ import 'signature_settings_screen.dart';
 
 import 'sync_status_screen.dart';
 import 'two_factor_auth_screen.dart';
-import 'horizon_guide_screen.dart';
+import 'sydex_guide_screen.dart';
 
 import 'user_management_screen.dart';
 
@@ -296,7 +296,7 @@ class SettingsScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => HorizonGuideScreen(role: role)),
+              MaterialPageRoute(builder: (_) => SydexGuideScreen(role: role)),
             ),
           ),
 

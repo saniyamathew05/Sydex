@@ -48,10 +48,36 @@ class PaymentReceiptService {
     Uint8List? signatureBytes,
   }) => _buildReceiptImage(payment, signatureBytes: signatureBytes);
 
+  /// The business shown at the top of the receipt: the name saved in
+  /// Business information, else the company name, else "Sydex".
+  static Future<String> _receiptBusinessName() async {
+    final client = Supabase.instance.client;
+    try {
+      final settings = await client
+          .from('business_settings')
+          .select('business_name')
+          .limit(1)
+          .maybeSingle();
+      final name = settings?['business_name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) return name;
+    } catch (_) {}
+    try {
+      final company = await client
+          .from('companies')
+          .select('name')
+          .limit(1)
+          .maybeSingle();
+      final name = company?['name']?.toString().trim() ?? '';
+      if (name.isNotEmpty) return name;
+    } catch (_) {}
+    return 'Sydex';
+  }
+
   static Future<Uint8List> _buildReceiptImage(
     PaymentTransaction payment, {
     Uint8List? signatureBytes,
   }) async {
+    final businessName = await _receiptBusinessName();
     const width = 840;
     const height = 1260;
     const green = Color(0xFF0B5D3B);
@@ -83,7 +109,7 @@ class PaymentReceiptService {
 
     _drawText(
       canvas,
-      'ABS controls',
+      businessName,
       76,
       78,
       680,

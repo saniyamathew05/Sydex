@@ -13,8 +13,9 @@ import 'services/theme_controller.dart';
 
 import 'services/auth_service.dart';
 import 'services/business_date_service.dart';
+import 'services/preference_migration.dart';
 import 'services/currency_formatter.dart';
-import 'theme/horizon_tokens.dart';
+import 'theme/sydex_tokens.dart';
 import 'theme/sydex_theme.dart';
 
 Future<void> main() async {
@@ -35,6 +36,9 @@ Future<void> main() async {
 
     publishableKey: supabasePublishableKey,
   );
+
+  // Move settings saved by earlier app versions to Sydex keys first.
+  await PreferenceMigration.run();
 
   // Owner sessions are not restored across app launches, so a closed
   // shop computer or shared phone never reopens the business account. This
@@ -60,7 +64,7 @@ Future<void> main() async {
   await CurrencyFormatter.load();
   await BusinessDateService.load();
 
-  runApp(const BusinessPaymentApp());
+  runApp(const SydexApp());
 }
 
 // ============================================================
@@ -69,15 +73,14 @@ Future<void> main() async {
 
 // ============================================================
 
-class BusinessPaymentApp extends StatefulWidget {
-  const BusinessPaymentApp({super.key});
+class SydexApp extends StatefulWidget {
+  const SydexApp({super.key});
 
   @override
-  State<BusinessPaymentApp> createState() => _BusinessPaymentAppState();
+  State<SydexApp> createState() => _SydexAppState();
 }
 
-class _BusinessPaymentAppState extends State<BusinessPaymentApp>
-    with WidgetsBindingObserver {
+class _SydexAppState extends State<SydexApp> with WidgetsBindingObserver {
   Future<void>? _closeSignOut;
 
   @override
@@ -435,9 +438,9 @@ class WelcomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = ThemeController.accentColor.value;
     final heroColor = Color.lerp(accent, Colors.black, .14)!;
-    const actionSurface = HorizonTokens.background;
-    const actionText = HorizonTokens.text;
-    const actionMuted = HorizonTokens.muted;
+    const actionSurface = SydexTokens.background;
+    const actionText = SydexTokens.text;
+    const actionMuted = SydexTokens.muted;
     final size = MediaQuery.sizeOf(context);
     final isWide = size.width >= 760;
     final isCompactPhone = !isWide && size.height < 720;
@@ -475,7 +478,7 @@ class WelcomeScreen extends StatelessWidget {
           ],
         ),
         if (isWide) const Spacer() else const SizedBox(height: 20),
-        Container(width: 28, height: 2, color: HorizonTokens.brassSoft),
+        Container(width: 28, height: 2, color: SydexTokens.brassSoft),
         SizedBox(height: isWide ? 22 : 14),
         Text(
           'Your business.\nBeautifully balanced.',
@@ -563,7 +566,7 @@ class WelcomeScreen extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: actionText,
                     backgroundColor: Colors.white,
-                    side: const BorderSide(color: HorizonTokens.borderStrong),
+                    side: const BorderSide(color: SydexTokens.borderStrong),
                   ),
                   onPressed: () => _openSignIn(context),
                   child: const Text('Sign in'),

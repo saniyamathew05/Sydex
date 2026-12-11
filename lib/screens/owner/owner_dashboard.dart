@@ -12,10 +12,10 @@ import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
 import '../../services/supabase_pagination.dart';
 import '../../services/notification_read_store.dart';
-import '../../widgets/horizon_motion.dart';
-import '../../theme/horizon_tokens.dart';
+import '../../widgets/sydex_motion.dart';
+import '../../theme/sydex_tokens.dart';
 
-/// Owner overview built around the supplied Horizon desktop reference.
+/// Owner overview built around the supplied Sydex desktop reference.
 /// All financial/customer figures are read from the existing services.
 class OwnerDashboard extends StatefulWidget {
   const OwnerDashboard({
@@ -61,8 +61,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Color get _muted => Theme.of(context).colorScheme.onSurfaceVariant;
   Color get _surface => Theme.of(context).colorScheme.surface;
   Color get _pageBackground => Theme.of(context).scaffoldBackgroundColor;
-  static const _red = HorizonTokens.danger;
-  static const _orange = HorizonTokens.warning;
+  static const _red = SydexTokens.danger;
+  static const _orange = SydexTokens.warning;
   static const _blue = Color(0xFF2F8F57);
 
   int get _newSalesmanPaymentCount => _todaySalesmanPayments.values
@@ -927,7 +927,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   Widget _mobileAction(IconData icon, String label, VoidCallback? onTap) =>
       SizedBox(
         width: 70,
-        child: HorizonPressable(
+        child: SydexPressable(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Column(
@@ -1026,7 +1026,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   );
 
   Widget _quickAction(IconData icon, String label, VoidCallback? onPressed) {
-    return HorizonPressable(
+    return SydexPressable(
       onTap: onPressed,
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
@@ -1717,17 +1717,17 @@ class _OwnerReceivableHero extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // A solid, deep panel reads as more considered than a gradient wash.
     final panel = isDark
-        ? HorizonTokens.darkSurfaceRaised
+        ? SydexTokens.darkSurfaceRaised
         : Color.lerp(scheme.primary, Colors.black, .12)!;
     const ink = Color(0xFFF2F5F2);
     const soft = Color(0xB3F2F5F2);
-    const brass = HorizonTokens.brassSoft;
+    const brass = SydexTokens.brassSoft;
     return Container(
       padding: const EdgeInsets.fromLTRB(26, 24, 26, 22),
       decoration: BoxDecoration(
         color: panel,
-        borderRadius: BorderRadius.circular(HorizonTokens.radiusLarge),
-        border: isDark ? Border.all(color: HorizonTokens.darkBorder) : null,
+        borderRadius: BorderRadius.circular(SydexTokens.radiusLarge),
+        border: isDark ? Border.all(color: SydexTokens.darkBorder) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1812,7 +1812,7 @@ class _MetricCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
         color: scheme.surface,
-        borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+        borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(

@@ -19,7 +19,7 @@ import '../../services/customer_service.dart';
 
 import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
-import '../../theme/horizon_tokens.dart';
+import '../../theme/sydex_tokens.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/salesman_visit_service.dart';
@@ -815,7 +815,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                   icon: Icons.schedule_rounded,
                   label: 'Visits pending',
                   value: '$pending',
-                  color: pending > 0 ? HorizonTokens.warning : ink,
+                  color: pending > 0 ? SydexTokens.warning : ink,
                   background: colors.surface,
                 ),
               ),
@@ -826,7 +826,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             decoration: BoxDecoration(
               color: colors.surface,
-              borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+              borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
               border: Border.all(color: colors.outlineVariant),
             ),
             child: Column(
@@ -2172,7 +2172,7 @@ class _SalesmanStatusCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+        borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
         border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
@@ -2232,7 +2232,7 @@ class _SalesmanCollectionHero extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final panel = isDark
-        ? HorizonTokens.darkSurfaceRaised
+        ? SydexTokens.darkSurfaceRaised
         : Color.lerp(scheme.primary, Colors.black, .12)!;
     const ink = Color(0xFFF2F5F2);
     const soft = Color(0xB3F2F5F2);
@@ -2240,15 +2240,15 @@ class _SalesmanCollectionHero extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
       decoration: BoxDecoration(
         color: panel,
-        borderRadius: BorderRadius.circular(HorizonTokens.radiusLarge),
-        border: isDark ? Border.all(color: HorizonTokens.darkBorder) : null,
+        borderRadius: BorderRadius.circular(SydexTokens.radiusLarge),
+        border: isDark ? Border.all(color: SydexTokens.darkBorder) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(width: 18, height: 2, color: HorizonTokens.brassSoft),
+              Container(width: 18, height: 2, color: SydexTokens.brassSoft),
               const SizedBox(width: 10),
               const Text(
                 'Collected today',
@@ -2290,7 +2290,7 @@ class _SalesmanCollectionHero extends StatelessWidget {
               Text(
                 'To collect $toCollect',
                 style: const TextStyle(
-                  color: HorizonTokens.brassSoft,
+                  color: SydexTokens.brassSoft,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -3006,7 +3006,7 @@ class _PaymentPreviewCard extends StatelessWidget {
         color: colors.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(HorizonTokens.radiusCard),
+          borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
           side: BorderSide(color: colors.outlineVariant),
         ),
         child: InkWell(
@@ -3059,7 +3059,7 @@ class _PaymentPreviewCard extends StatelessWidget {
                 Text(
                   '+${CurrencyFormatter.rupees(amount)}',
                   style: TextStyle(
-                    color: HorizonTokens.success,
+                    color: SydexTokens.success,
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     letterSpacing: -.2,

@@ -6,7 +6,7 @@ class TutorialService {
 
   static String get _key {
     final userId = Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
-    return 'horizon_hide_tutorial_$userId';
+    return 'sydex_hide_tutorial_$userId';
   }
 
   static Future<bool> shouldShowOnLogin() async {
@@ -20,10 +20,10 @@ class TutorialService {
   }
 }
 
-extension HorizonGuideProgress on TutorialService {
+extension SydexGuideProgress on TutorialService {
   static String _progressKey(String suffix) {
     final userId = Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
-    return 'horizon_guide_${suffix}_$userId';
+    return 'sydex_guide_${suffix}_$userId';
   }
 
   static Future<Set<String>> completedLessons() async {

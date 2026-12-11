@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../services/tutorial_service.dart';
 
-class HorizonGuideScreen extends StatefulWidget {
-  const HorizonGuideScreen({super.key, required this.role});
+class SydexGuideScreen extends StatefulWidget {
+  const SydexGuideScreen({super.key, required this.role});
   final String role;
   @override
-  State<HorizonGuideScreen> createState() => _HorizonGuideScreenState();
+  State<SydexGuideScreen> createState() => _SydexGuideScreenState();
 }
 
-class _HorizonGuideScreenState extends State<HorizonGuideScreen> {
+class _SydexGuideScreenState extends State<SydexGuideScreen> {
   final _search = TextEditingController();
   String _category = 'Getting Started';
   String? _selectedId;
@@ -32,8 +32,8 @@ class _HorizonGuideScreenState extends State<HorizonGuideScreen> {
   }
 
   Future<void> _load() async {
-    final completed = await HorizonGuideProgress.completedLessons();
-    final recent = await HorizonGuideProgress.recentLessons();
+    final completed = await SydexGuideProgress.completedLessons();
+    final recent = await SydexGuideProgress.recentLessons();
     if (mounted) {
       setState(() {
         _completed = completed;
@@ -44,7 +44,7 @@ class _HorizonGuideScreenState extends State<HorizonGuideScreen> {
 
   Future<void> _open(_GuideLesson lesson) async {
     setState(() => _selectedId = lesson.id);
-    await HorizonGuideProgress.markOpened(lesson.id);
+    await SydexGuideProgress.markOpened(lesson.id);
     if (mounted) {
       setState(() {
         _recent.remove(lesson.id);
@@ -55,7 +55,7 @@ class _HorizonGuideScreenState extends State<HorizonGuideScreen> {
 
   Future<void> _toggle(_GuideLesson lesson) async {
     final done = !_completed.contains(lesson.id);
-    await HorizonGuideProgress.setLessonCompleted(lesson.id, done);
+    await SydexGuideProgress.setLessonCompleted(lesson.id, done);
     if (mounted) {
       setState(
         () => done ? _completed.add(lesson.id) : _completed.remove(lesson.id),
@@ -263,7 +263,7 @@ class _LessonContent extends StatelessWidget {
       const SizedBox(height: 12),
       Text(lesson.description),
       const SizedBox(height: 20),
-      _HorizonDemoPreview(lessonId: lesson.id),
+      _SydexDemoPreview(lessonId: lesson.id),
       const SizedBox(height: 6),
       Text(
         'Demo Sydex screen — example data only',
@@ -338,9 +338,9 @@ class _ContinueLearning extends StatelessWidget {
 }
 
 /// A privacy-safe visual reference for every lesson. It deliberately mirrors
-/// Horizon's layout without ever rendering records from the signed-in account.
-class _HorizonDemoPreview extends StatelessWidget {
-  const _HorizonDemoPreview({required this.lessonId});
+/// Sydex's layout without ever rendering records from the signed-in account.
+class _SydexDemoPreview extends StatelessWidget {
+  const _SydexDemoPreview({required this.lessonId});
   final String lessonId;
 
   @override

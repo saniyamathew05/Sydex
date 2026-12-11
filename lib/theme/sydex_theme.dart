@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 
-import 'horizon_tokens.dart';
+import 'sydex_tokens.dart';
 
 /// Builds the light and dark Material themes from one shared recipe so both
 /// modes keep the same hierarchy: hairline borders instead of shadows, a
@@ -17,18 +17,18 @@ abstract final class SydexTheme {
       Colors.white,
     ),
     onPrimaryContainer: Color.lerp(accent, Colors.black, .25)!,
-    background: HorizonTokens.background,
-    surface: HorizonTokens.surface,
-    sunken: HorizonTokens.surfaceSunken,
+    background: SydexTokens.background,
+    surface: SydexTokens.surface,
+    sunken: SydexTokens.surfaceSunken,
     raised: const Color(0xFFEDEFEB),
     highest: const Color(0xFFE5E8E3),
-    border: HorizonTokens.border,
-    borderStrong: HorizonTokens.borderStrong,
-    text: HorizonTokens.text,
-    muted: HorizonTokens.muted,
-    faint: HorizonTokens.faint,
-    error: HorizonTokens.danger,
-    errorContainer: HorizonTokens.dangerSoft,
+    border: SydexTokens.border,
+    borderStrong: SydexTokens.borderStrong,
+    text: SydexTokens.text,
+    muted: SydexTokens.muted,
+    faint: SydexTokens.faint,
+    error: SydexTokens.danger,
+    errorContainer: SydexTokens.dangerSoft,
     onErrorContainer: const Color(0xFF6E1F1B),
     inverse: const Color(0xFF14201B),
     onInverse: const Color(0xFFF1F3F0),
@@ -43,18 +43,18 @@ abstract final class SydexTheme {
       onPrimary: const Color(0xFF0B231B),
       primaryContainer: Color.alphaBlend(
         accent.withValues(alpha: .55),
-        HorizonTokens.darkSurface,
+        SydexTokens.darkSurface,
       ),
       onPrimaryContainer: const Color(0xFFDDEDE4),
-      background: HorizonTokens.darkBackground,
-      surface: HorizonTokens.darkSurface,
+      background: SydexTokens.darkBackground,
+      surface: SydexTokens.darkSurface,
       sunken: const Color(0xFF111816),
-      raised: HorizonTokens.darkSurfaceRaised,
+      raised: SydexTokens.darkSurfaceRaised,
       highest: const Color(0xFF222D29),
-      border: HorizonTokens.darkBorder,
+      border: SydexTokens.darkBorder,
       borderStrong: const Color(0xFF34413B),
-      text: HorizonTokens.darkText,
-      muted: HorizonTokens.darkMuted,
+      text: SydexTokens.darkText,
+      muted: SydexTokens.darkMuted,
       faint: const Color(0xFF6E7A74),
       error: const Color(0xFFE58A83),
       errorContainer: const Color(0xFF3A1F1D),
@@ -106,7 +106,7 @@ abstract final class SydexTheme {
       onSecondary: onPrimary,
       secondaryContainer: primaryContainer,
       onSecondaryContainer: onPrimaryContainer,
-      tertiary: isDark ? HorizonTokens.brassSoft : HorizonTokens.brass,
+      tertiary: isDark ? SydexTokens.brassSoft : SydexTokens.brass,
       onTertiary: isDark ? const Color(0xFF2A2010) : Colors.white,
       surface: surface,
       onSurface: text,
@@ -124,25 +124,25 @@ abstract final class SydexTheme {
       onErrorContainer: onErrorContainer,
       inverseSurface: inverse,
       onInverseSurface: onInverse,
-      inversePrimary: isDark ? HorizonTokens.green : primaryContainer,
+      inversePrimary: isDark ? SydexTokens.green : primaryContainer,
       shadow: Colors.black,
       scrim: Colors.black,
       surfaceTint: Colors.transparent,
     );
 
     final base = isDark ? ThemeData.dark() : ThemeData.light();
-    final textTheme = HorizonTokens.textTheme(
+    final textTheme = SydexTokens.textTheme(
       base.textTheme,
     ).apply(bodyColor: text, displayColor: text);
 
     const controlRadius = BorderRadius.all(
-      Radius.circular(HorizonTokens.radiusSmall),
+      Radius.circular(SydexTokens.radiusSmall),
     );
     const cardRadius = BorderRadius.all(
-      Radius.circular(HorizonTokens.radiusCard),
+      Radius.circular(SydexTokens.radiusCard),
     );
     const labelStyle = TextStyle(
-      fontFamily: HorizonTokens.fontFamily,
+      fontFamily: SydexTokens.fontFamily,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       letterSpacing: 0,
@@ -158,9 +158,9 @@ abstract final class SydexTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      fontFamily: HorizonTokens.fontFamily,
+      fontFamily: SydexTokens.fontFamily,
       textTheme: textTheme,
-      primaryTextTheme: HorizonTokens.textTheme(
+      primaryTextTheme: SydexTokens.textTheme(
         base.primaryTextTheme,
       ).apply(bodyColor: onPrimary, displayColor: onPrimary),
       scaffoldBackgroundColor: background,
@@ -206,7 +206,7 @@ abstract final class SydexTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? sunken : HorizonTokens.surfaceSunken,
+        fillColor: isDark ? sunken : SydexTokens.surfaceSunken,
         floatingLabelBehavior: FloatingLabelBehavior.auto,
         isDense: false,
         contentPadding: const EdgeInsets.symmetric(
@@ -340,7 +340,7 @@ abstract final class SydexTheme {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
-            fontFamily: HorizonTokens.fontFamily,
+            fontFamily: SydexTokens.fontFamily,
             fontSize: 12.5,
             letterSpacing: 0.1,
             fontWeight: states.contains(WidgetState.selected)
@@ -442,9 +442,9 @@ abstract final class SydexTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: inverse,
-        actionTextColor: isDark ? HorizonTokens.green : HorizonTokens.brassSoft,
+        actionTextColor: isDark ? SydexTokens.green : SydexTokens.brassSoft,
         contentTextStyle: TextStyle(
-          fontFamily: HorizonTokens.fontFamily,
+          fontFamily: SydexTokens.fontFamily,
           color: onInverse,
           fontSize: 13.5,
           fontWeight: FontWeight.w500,
@@ -461,7 +461,7 @@ abstract final class SydexTheme {
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: muted),
         shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.all(
-            Radius.circular(HorizonTokens.radiusLarge),
+            Radius.circular(SydexTokens.radiusLarge),
           ),
           side: isDark ? BorderSide(color: border) : BorderSide.none,
         ),
@@ -477,7 +477,7 @@ abstract final class SydexTheme {
         dragHandleSize: const Size(36, 4),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(HorizonTokens.radiusLarge),
+            top: Radius.circular(SydexTokens.radiusLarge),
           ),
         ),
       ),

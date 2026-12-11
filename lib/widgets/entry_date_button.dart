@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/horizon_tokens.dart';
+import '../theme/sydex_tokens.dart';
 
 /// Compact date control shown in the top-right corner of every entry screen
 /// and dialog. Reads "Today" by default and turns amber when an earlier day is
@@ -72,7 +72,7 @@ class EntryDateButton extends StatelessWidget {
     final isToday = _day(date) == _day(DateTime.now());
     final background = isToday
         ? scheme.surfaceContainerHigh
-        : (isDark ? const Color(0xFF3A2E17) : HorizonTokens.warningSoft);
+        : (isDark ? const Color(0xFF3A2E17) : SydexTokens.warningSoft);
     final foreground = isToday
         ? scheme.onSurface
         : (isDark ? const Color(0xFFE9C98A) : const Color(0xFF7A5212));

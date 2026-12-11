@@ -6,10 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ThemeController {
   ThemeController._();
 
-  static const String _preferenceKey = 'horizon_theme_mode';
-  static const String _accentPreferenceKey = 'horizon_accent_color';
-  static const String _legacyPreferenceKey = 'ledgerpro_theme_mode';
-  static const String _legacyAccentPreferenceKey = 'ledgerpro_accent_color';
+  static const String _preferenceKey = 'sydex_theme_mode';
+  static const String _accentPreferenceKey = 'sydex_accent_color';
   static const String _customPrefix = 'custom:';
   static const String _textScaleKey = 'sydex_text_scale';
   static const String _highContrastKey = 'sydex_high_contrast';
@@ -76,28 +74,18 @@ class ThemeController {
 
   static Future<void> loadTheme() async {
     final preferences = await SharedPreferences.getInstance();
-    final saved =
-        preferences.getString(_preferenceKey) ??
-        preferences.getString(_legacyPreferenceKey);
+    final saved = preferences.getString(_preferenceKey);
 
     themeMode.value = switch (saved) {
       'dark' => ThemeMode.dark,
       'system' => ThemeMode.system,
       _ => ThemeMode.light,
     };
-    final savedAccent =
-        preferences.getString(_accentPreferenceKey) ??
-        preferences.getString(_legacyAccentPreferenceKey);
+    final savedAccent = preferences.getString(_accentPreferenceKey);
     accentColor.value =
         _colorFromSaved(savedAccent) ?? accentChoices[defaultAccentName]!;
     textScale.value = preferences.getDouble(_textScaleKey) ?? 1.12;
     highContrast.value = preferences.getBool(_highContrastKey) ?? false;
-    if (saved != null) {
-      await preferences.setString(_preferenceKey, saved);
-    }
-    if (savedAccent != null) {
-      await preferences.setString(_accentPreferenceKey, savedAccent);
-    }
   }
 
   static Color? _colorFromSaved(String? saved) {
