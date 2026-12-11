@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr wchar_t kSydexUrlScheme[] = L"io.horizon.app";
+constexpr wchar_t kSydexUrlScheme[] = L"io.sydex.app";
 
 void SetRegistryString(HKEY key, const wchar_t* name, const std::wstring& value) {
   RegSetValueExW(

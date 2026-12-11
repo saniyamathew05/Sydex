@@ -8,7 +8,7 @@
 PRODUCT_NAME = Sydex
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.horizon.app
+PRODUCT_BUNDLE_IDENTIFIER = com.sydex.app
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Sydex. All rights reserved.

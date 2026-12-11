@@ -6,11 +6,11 @@ import 'currency_formatter.dart';
 
 class AuthService {
   static const _oauthAttemptKey = 'sydex_google_oauth_attempt_at';
-  // Keep the original registered callback during the app rename. The
-  // visible app name is Sydex; this URI only returns
-  // the secure OAuth response to the installed app.
+  // Returns the secure Google sign-in and email confirmation response to the
+  // installed app. It must also be listed under Authentication > URL
+  // Configuration > Redirect URLs in Supabase.
   static const _nativeOAuthRedirectUri =
-      'io.ledgerpro.ledgerpro://login-callback';
+      'io.sydex.app://login-callback';
   static const _oauthAttemptLifetime = Duration(minutes: 10);
 
   /// Role of the account signed in on this device. Salesmen stay signed in
