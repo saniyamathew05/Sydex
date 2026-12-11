@@ -905,6 +905,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           ),
                           if (!_splitPayment)
                             SydexChoiceChips(
+                              wrap: true,
                               options: [
                                 for (final method in _paymentMethods)
                                   _paymentMethodLabel(method),

@@ -742,53 +742,78 @@ class SydexChoiceChips extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onSelected,
+    this.wrap = false,
   });
 
   final List<String> options;
   final String selected;
   final ValueChanged<String> onSelected;
 
+  /// Wraps onto more lines instead of scrolling sideways, so every choice is
+  /// always fully visible (used where all options must be seen at once).
+  final bool wrap;
+
+  Widget _chip(BuildContext context, String option) {
+    final colors = Theme.of(context).colorScheme;
+    final on = option == selected;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      constraints: BoxConstraints(minHeight: wrap ? 42 : 36),
+      decoration: BoxDecoration(
+        color: on ? colors.primary : colors.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: on ? colors.primary : colors.outlineVariant),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => onSelected(option),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: wrap ? 16 : 14,
+            vertical: wrap ? 10 : 0,
+          ),
+          child: wrap
+              ? Text(
+                  option,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: on ? colors.onPrimary : colors.onSurfaceVariant,
+                  ),
+                )
+              : Center(
+                  child: Text(
+                    option,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: on ? colors.onPrimary : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    if (wrap) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [for (final option in options) _chip(context, option)],
+      );
+    }
     return SizedBox(
       height: 36,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: options.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final option = options[index];
-          final on = option == selected;
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: on ? colors.onSurface : colors.surface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: on ? colors.onSurface : colors.outlineVariant,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: () => onSelected(option),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Center(
-                  child: Text(
-                    option,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: on ? colors.surface : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+        itemBuilder: (context, index) => _chip(context, options[index]),
       ),
     );
   }

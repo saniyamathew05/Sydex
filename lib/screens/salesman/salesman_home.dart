@@ -9,6 +9,7 @@ import '../../services/profile_store.dart';
 import '../../widgets/profile_avatar.dart';
 import '../../widgets/root_back_guard.dart';
 import '../settings/profile_screen.dart';
+import '../../theme/sydex_theme.dart';
 import '../../widgets/sydex_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -942,7 +943,7 @@ class _SalesmanHomeState extends State<SalesmanHome>
                             onPressed: () => setState(() => selectedIndex = 1),
                             style: FilledButton.styleFrom(
                               backgroundColor: Colors.white,
-                              foregroundColor: const Color(0xFF141414),
+                              foregroundColor: SydexColors.hero(context),
                               minimumSize: const Size(0, 42),
                             ),
                             child: const Text('Open route'),

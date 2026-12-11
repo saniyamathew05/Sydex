@@ -29,11 +29,12 @@ abstract final class SydexColors {
   static const darkText = Color(0xFFF2F1EE);
   static const darkMuted = Color(0xFFA6A29B);
 
-  /// Solid background for summary cards that draw white text.
+  /// Solid background for summary cards that draw white text: the colour
+  /// chosen in Settings (every palette colour keeps white text readable).
   static Color hero(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
       ? const Color(0xFF262626)
-      : ink;
+      : Theme.of(context).colorScheme.primary;
 
   /// Light red behind a refused payment.
   static Color refusedTint(BuildContext context) =>
