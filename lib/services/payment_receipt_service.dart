@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/transaction.dart';
-import 'currency_formatter.dart';
+import 'payment_method_breakdown.dart';
 
 class PaymentReceiptService {
   PaymentReceiptService._();
@@ -48,40 +48,19 @@ class PaymentReceiptService {
     Uint8List? signatureBytes,
   }) => _buildReceiptImage(payment, signatureBytes: signatureBytes);
 
-  /// The business shown at the top of the receipt: the name saved in
-  /// Business information, else the company name, else "Sydex".
-  static Future<String> _receiptBusinessName() async {
-    final client = Supabase.instance.client;
-    try {
-      final settings = await client
-          .from('business_settings')
-          .select('business_name')
-          .limit(1)
-          .maybeSingle();
-      final name = settings?['business_name']?.toString().trim() ?? '';
-      if (name.isNotEmpty) return name;
-    } catch (_) {}
-    try {
-      final company = await client
-          .from('companies')
-          .select('name')
-          .limit(1)
-          .maybeSingle();
-      final name = company?['name']?.toString().trim() ?? '';
-      if (name.isNotEmpty) return name;
-    } catch (_) {}
-    return 'Sydex';
-  }
-
   static Future<Uint8List> _buildReceiptImage(
     PaymentTransaction payment, {
     Uint8List? signatureBytes,
   }) async {
-    final businessName = await _receiptBusinessName();
     const width = 840;
-    const height = 1260;
-    const green = Color(0xFF0B5D3B);
-    const ink = Color(0xFF14211A);
+    final split = PaymentMethodBreakdown.parseOrdered(
+      payment.paymentMethodNote,
+    );
+    // Each part of a split payment gets its own line.
+    final extra = split.length > 1 ? split.length * 44.0 + 12 - 56 : 0.0;
+    final height = (1260 + extra).toInt();
+    const green = Color(0xFF141414);
+    const ink = Color(0xFF1C1C1C);
     const muted = Color(0xFF657066);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(
@@ -91,7 +70,7 @@ class PaymentReceiptService {
 
     canvas.drawColor(const Color(0xFFF7F3EC), BlendMode.src);
     final card = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(36, 36, 768, 1188),
+      Rect.fromLTWH(36, 36, 768, 1188 + extra),
       const Radius.circular(28),
     );
     canvas.drawRRect(card, Paint()..color = Colors.white);
@@ -109,7 +88,7 @@ class PaymentReceiptService {
 
     _drawText(
       canvas,
-      businessName,
+      'ABS controls',
       76,
       78,
       680,
@@ -134,7 +113,7 @@ class PaymentReceiptService {
       76,
       195,
       680,
-      color: const Color(0xFFDDF3E5),
+      color: const Color(0xFFF1F0ED),
       size: 20,
       weight: FontWeight.w700,
     );
@@ -211,7 +190,7 @@ class PaymentReceiptService {
         Rect.fromLTWH(64, y, 712, 100),
         const Radius.circular(18),
       ),
-      Paint()..color = const Color(0xFFEAF3EC),
+      Paint()..color = const Color(0xFFF1F0ED),
     );
     _drawText(
       canvas,
@@ -236,10 +215,34 @@ class PaymentReceiptService {
     );
     y += 132;
 
+    if (split.length > 1) {
+      for (final part in split) {
+        _drawRow(
+          canvas,
+          'Paid by ${PaymentMethodBreakdown.methodLabel(part.method)}',
+          _money(part.amount),
+          y,
+          labelColor: muted,
+          valueColor: ink,
+        );
+        y += 44;
+      }
+      y += 12;
+    } else {
+      _drawRow(
+        canvas,
+        'Payment method',
+        _methodName(payment.paymentMethod),
+        y,
+        labelColor: muted,
+        valueColor: ink,
+      );
+      y += 56;
+    }
     _drawRow(
       canvas,
-      'Payment method',
-      _methodName(payment.paymentMethod),
+      payment.previousBalance < 0 ? 'Previous advance' : 'Previous balance',
+      _money(payment.previousBalance.abs()),
       y,
       labelColor: muted,
       valueColor: ink,
@@ -247,48 +250,20 @@ class PaymentReceiptService {
     y += 56;
     _drawRow(
       canvas,
-      'Previous balance',
-      _money(payment.previousBalance),
+      payment.remainingBalance < 0
+          ? 'Advance after payment'
+          : 'Balance after payment',
+      _money(payment.remainingBalance.abs()),
       y,
       labelColor: muted,
       valueColor: ink,
     );
     y += 56;
-    // The customer's remaining balance after this payment, shown as clearly
-    // as the amount received so the customer always sees what is still due.
-    final remaining = payment.remainingBalance;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(64, y, 712, 100),
-        const Radius.circular(18),
-      ),
-      Paint()..color = const Color(0xFFF1EFEA),
-    );
-    _drawText(
-      canvas,
-      remaining < 0 ? 'ADVANCE / CREDIT' : 'REMAINING BALANCE',
-      88,
-      y + 18,
-      360,
-      color: ink,
-      size: 16,
-      weight: FontWeight.w700,
-    );
-    _drawText(
-      canvas,
-      _money(remaining.abs()),
-      440,
-      y + 14,
-      300,
-      color: ink,
-      size: 33,
-      weight: FontWeight.w800,
-      alignRight: true,
-    );
-    y += 128;
 
-    final methodNote = payment.paymentMethodNote.trim();
-    if (methodNote.isNotEmpty && y < 890) {
+    final methodNote = PaymentMethodBreakdown.noteText(
+      payment.paymentMethodNote,
+    );
+    if (methodNote.isNotEmpty && y < 930 + extra) {
       _drawText(
         canvas,
         'PAYMENT NOTE',
@@ -313,7 +288,7 @@ class PaymentReceiptService {
       y += 52;
     }
     final notes = payment.notes.trim();
-    if (notes.isNotEmpty && y < 890) {
+    if (notes.isNotEmpty && y < 930 + extra) {
       _drawText(
         canvas,
         'NOTES',
@@ -334,7 +309,7 @@ class PaymentReceiptService {
         canvas,
         'SIGNATURE',
         76,
-        990,
+        990 + extra,
         680,
         color: muted,
         size: 14,
@@ -352,19 +327,25 @@ class PaymentReceiptService {
       final destination = _containRect(
         source.width,
         source.height,
-        const Rect.fromLTWH(76, 1020, 400, 110),
+        // Two signatures in one picture need the full width.
+        Rect.fromLTWH(
+          76,
+          1020 + extra,
+          source.width / source.height > 3 ? 688 : 400,
+          110,
+        ),
       );
       canvas.drawImageRect(signatureImage, source, destination, Paint());
       signatureImage.dispose();
       codec.dispose();
     }
 
-    _drawRule(canvas, 1162);
+    _drawRule(canvas, 1162 + extra);
     _drawText(
       canvas,
       'Thank you for your payment.',
       76,
-      1184,
+      1184 + extra,
       680,
       color: muted,
       size: 17,
@@ -475,7 +456,7 @@ class PaymentReceiptService {
     );
   }
 
-  static String _money(double amount) => CurrencyFormatter.rupees(amount);
+  static String _money(double amount) => '₹${amount.toStringAsFixed(2)}';
 
   static String _methodName(String method) {
     if (method.trim().isEmpty) return 'Not specified';

@@ -33,7 +33,7 @@ declare
 begin
   -- The controlled customer-erasure endpoint writes one minimal event itself.
   -- Skipping row events here prevents deleted financial values being retained.
-  if current_setting('app.sydex_customer_purge', true) = 'on' then
+  if current_setting('app.horizon_customer_purge', true) = 'on' then
     return coalesce(new, old);
   end if;
 
@@ -145,7 +145,7 @@ begin
 
 
   -- Suppress detailed row audit entries inside this transaction.
-  perform set_config('app.sydex_customer_purge', 'on', true);
+  perform set_config('app.horizon_customer_purge', 'on', true);
 
   -- Remove the customer from mixed manual route selections and templates while
   -- preserving every other selected customer.

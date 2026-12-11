@@ -12,10 +12,14 @@ import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
 import '../../services/supabase_pagination.dart';
 import '../../services/notification_read_store.dart';
-import '../../widgets/sydex_motion.dart';
-import '../../theme/sydex_tokens.dart';
+import '../../services/owner_display_settings.dart';
+import '../../widgets/desktop_workspace.dart';
+import '../../services/payment_method_breakdown.dart';
+import '../../widgets/profile_avatar.dart';
+import '../../widgets/sydex_ui.dart';
+import '../settings/profile_screen.dart';
 
-/// Owner overview built around the supplied Sydex desktop reference.
+/// Owner overview for the Sydex desktop experience.
 /// All financial/customer figures are read from the existing services.
 class OwnerDashboard extends StatefulWidget {
   const OwnerDashboard({
@@ -27,6 +31,9 @@ class OwnerDashboard extends StatefulWidget {
     this.onOpenRoute,
     this.onAddCustomer,
     this.onRecordPurchase,
+    this.onOpenReports,
+    this.onReceivePayment,
+    this.onOpenSalesmen,
     this.userName = 'Owner',
   });
 
@@ -38,6 +45,9 @@ class OwnerDashboard extends StatefulWidget {
   final VoidCallback? onOpenRoute;
   final VoidCallback? onAddCustomer;
   final VoidCallback? onRecordPurchase;
+  final VoidCallback? onOpenReports;
+  final VoidCallback? onReceivePayment;
+  final VoidCallback? onOpenSalesmen;
 
   @override
   State<OwnerDashboard> createState() => _OwnerDashboardState();
@@ -55,15 +65,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   RealtimeChannel? _visitStatusChannel;
 
   Color get _ink => Theme.of(context).colorScheme.onSurface;
-  Color get _navy => Theme.of(context).colorScheme.onSurface;
   Color get _green => Theme.of(context).colorScheme.primary;
   Color get _line => Theme.of(context).colorScheme.outlineVariant;
   Color get _muted => Theme.of(context).colorScheme.onSurfaceVariant;
-  Color get _surface => Theme.of(context).colorScheme.surface;
   Color get _pageBackground => Theme.of(context).scaffoldBackgroundColor;
-  static const _red = SydexTokens.danger;
-  static const _orange = SydexTokens.warning;
-  static const _blue = Color(0xFF2F8F57);
+  Color get _red => Theme.of(context).colorScheme.error;
+  Color get _orange => Theme.of(context).colorScheme.tertiary;
+  Color get _blue => Theme.of(context).colorScheme.onSurfaceVariant;
 
   int get _newSalesmanPaymentCount => _todaySalesmanPayments.values
       .expand((entry) => entry.paymentIds)
@@ -330,6 +338,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_refreshing && CustomerService.customers.isEmpty) {
+      return const WorkspaceLoadingView();
+    }
     final customers = CustomerService.customers;
     final receivable = TransactionService.getTotalMoneyToReceive(customers);
     final overdue = _overdueAmount(customers);
@@ -356,379 +367,91 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
         );
     return Container(
       color: _pageBackground,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 900;
-          final medium = constraints.maxWidth >= 650;
-          final pad = wide ? 24.0 : 16.0;
-          if (!medium) {
-            return _buildMobileDashboard(
-              customers: customers,
-              receivable: receivable,
-              overdue: overdue,
-              recent: recent,
-              locations: locations,
-              days: days,
-              periodReceived: periodReceived,
-              periodPurchases: periodPurchases,
-              paymentCount: periodTransactions.length,
-            );
-          }
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(pad, wide ? 18 : 16, pad, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkWell(
-                  onTap: widget.onOpenCustomers,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    height: 46,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(
-                      color: _surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _line),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.search_rounded, color: _muted, size: 20),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Search customers or locations',
-                          style: TextStyle(color: _muted, fontSize: 13.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${_greeting()}, ${widget.userName}',
-                            style: TextStyle(
-                              color: _ink,
-                              fontSize: wide ? 28 : 23,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -.8,
-                              height: 1.15,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Here’s your business overview for today.',
-                            style: TextStyle(color: _muted, fontSize: 11.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      height: 40,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        border: Border.all(color: _line),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _period,
-                          isDense: true,
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 16,
-                          ),
-                          style: TextStyle(
-                            color: _ink,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'Today',
-                              child: Text('Today'),
-                            ),
-                            DropdownMenuItem(
-                              value: '7 days',
-                              child: Text('7 days'),
-                            ),
-                            DropdownMenuItem(
-                              value: '30 days',
-                              child: Text('30 days'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Custom',
-                              child: Text('Custom'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'This week',
-                              child: Text('This week'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'This month',
-                              child: Text('This month'),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            if (value == 'Custom') {
-                              showDateRangePicker(
-                                context: context,
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime.now().add(
-                                  const Duration(days: 365),
-                                ),
-                                initialDateRange: _customPeriod,
-                              ).then((range) {
-                                if (!mounted || range == null) return;
-                                setState(() {
-                                  _customPeriod = range;
-                                  _period = 'Custom';
-                                });
-                              });
-                            } else if (value != null) {
-                              setState(() => _period = value);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        IconButton(
-                          tooltip: 'Notifications',
-                          onPressed: widget.onOpenNotifications,
-                          icon: _refreshing
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.notifications_none_rounded,
-                                  color: _navy,
-                                  size: 21,
-                                ),
-                        ),
-                        if (_newSalesmanPaymentCount > 0)
-                          Positioned(
-                            right: 5,
-                            top: 2,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _red,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '$_newSalesmanPaymentCount',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                if (wide)
-                  SizedBox(
-                    height: 196,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: _OwnerReceivableHero(
-                            value: _money(receivable),
-                            customers: customers.length,
-                            overdue: _money(overdue),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          flex: 7,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'Today’s collections',
-                                  value: _money(periodReceived),
-                                  foot: '${periodTransactions.length} payments',
-                                  icon: Icons.south_west_rounded,
-                                  color: _ink,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'New purchases',
-                                  value: _money(periodPurchases),
-                                  foot: 'In selected period',
-                                  icon: Icons.shopping_bag_outlined,
-                                  color: _ink,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'Active customers',
-                                  value: '${customers.length}',
-                                  foot: 'Across $_locationCount locations',
-                                  icon: Icons.groups_2_outlined,
-                                  color: _ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else ...[
-                  _OwnerReceivableHero(
-                    value: _money(receivable),
-                    customers: customers.length,
-                    overdue: _money(overdue),
-                  ),
-                  const SizedBox(height: 10),
-                  GridView.count(
-                    crossAxisCount: medium ? 3 : 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.45,
-                    children: [
-                      _MetricCard(
-                        title: 'Collections',
-                        value: _money(periodReceived),
-                        foot: '${periodTransactions.length} payments',
-                        icon: Icons.south_west_rounded,
-                        color: _ink,
-                      ),
-                      _MetricCard(
-                        title: 'New purchases',
-                        value: _money(periodPurchases),
-                        foot: 'In selected period',
-                        icon: Icons.shopping_bag_outlined,
-                        color: _ink,
-                      ),
-                      _MetricCard(
-                        title: 'Active customers',
-                        value: '${customers.length}',
-                        foot: 'Across $_locationCount locations',
-                        icon: Icons.groups_2_outlined,
-                        color: _ink,
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _quickAction(
-                      Icons.person_add_alt_1_rounded,
-                      'Add customer',
-                      widget.onAddCustomer,
-                    ),
-                    _quickAction(
-                      Icons.shopping_cart_outlined,
-                      'Record purchase',
-                      widget.onRecordPurchase,
-                    ),
-                    _quickAction(
-                      Icons.route_rounded,
-                      'Create route',
-                      widget.onOpenRoute,
-                    ),
-                    _quickAction(
-                      Icons.receipt_long_rounded,
-                      'View ledger',
-                      widget.onOpenPayments,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: _panel(child: _paymentsChart(days)),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 4,
-                        child: _panel(child: _recentPayments(recent)),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _panel(child: _paymentsChart(days)),
-                  const SizedBox(height: 12),
-                  _panel(child: _recentPayments(recent)),
-                ],
-                const SizedBox(height: 20),
-                if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: _panel(
-                          child: _salesmanActivity(
-                            _todaySalesmanActivity,
-                            customers,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 4,
-                        child: _panel(child: _locationWiseDues(locations)),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _panel(
-                    child: _salesmanActivity(_todaySalesmanActivity, customers),
-                  ),
-                  const SizedBox(height: 12),
-                  _panel(child: _locationWiseDues(locations)),
-                ],
-                if (_visitLoadError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Salesman activity is unavailable until visit tracking is configured.',
-                    style: TextStyle(color: _muted, fontSize: 12.5),
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
+      child: _buildMobileDashboard(
+        customers: customers,
+        receivable: receivable,
+        overdue: overdue,
+        recent: recent,
+        locations: locations,
+        days: days,
+        periodReceived: periodReceived,
+        periodPurchases: periodPurchases,
+        paymentCount: periodTransactions.length,
+        periodTransactions: periodTransactions,
       ),
     );
+  }
+
+  static const _mobilePeriods = ['Today', 'This week', 'This month', 'Custom'];
+
+  Future<void> _selectPeriod(String value) async {
+    if (value != 'Custom') {
+      setState(() => _period = value);
+      return;
+    }
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDateRange: _customPeriod,
+    );
+    if (!mounted || range == null) return;
+    setState(() {
+      _customPeriod = range;
+      _period = 'Custom';
+    });
+  }
+
+  String _periodLabel() {
+    switch (_period) {
+      case 'This week':
+      case '7 days':
+        return 'Collected in the last 7 days';
+      case 'This month':
+      case '30 days':
+        return 'Collected in the last 30 days';
+      case 'Custom':
+        final range = _customPeriod;
+        if (range == null) return 'Collected in selected range';
+        String d(DateTime x) => '${x.day}/${x.month}';
+        return 'Collected ${d(range.start)} – ${d(range.end)}';
+      default:
+        return 'Today’s collections';
+    }
+  }
+
+  /// Splits received money by method, honouring split payments.
+  Map<String, double> _methodTotals(List<PaymentTransaction> transactions) {
+    final totals = <String, double>{'cash': 0, 'cheque': 0, 'online': 0};
+    void add(String method, double amount) {
+      final key = switch (method.trim().toLowerCase()) {
+        'cash' => 'cash',
+        'cheque' => 'cheque',
+        _ => 'online',
+      };
+      totals[key] = totals[key]! + amount;
+    }
+
+    for (final transaction in transactions) {
+      final parts = PaymentMethodBreakdown.parseOrdered(
+        transaction.paymentMethodNote,
+      );
+      if (parts.isEmpty) {
+        add(transaction.paymentMethod, transaction.actualAmountReceived);
+      } else {
+        for (final part in parts) {
+          add(part.method, part.amount);
+        }
+      }
+    }
+    return totals;
+  }
+
+  String _todayLabel() {
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final now = DateTime.now();
+    return '${days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]}';
   }
 
   Widget _buildMobileDashboard({
@@ -741,252 +464,307 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     required double periodReceived,
     required double periodPurchases,
     required int paymentCount,
+    required List<PaymentTransaction> periodTransactions,
   }) {
+    final now = DateTime.now();
+    final pastDays = days
+        .where((day) => !day.date.isAfter(DateTime(now.year, now.month, now.day)))
+        .toList();
+    final lastSeven = pastDays.length > 7
+        ? pastDays.sublist(pastDays.length - 7)
+        : pastDays;
+    final maxDay = lastSeven.fold<double>(
+      1,
+      (max, day) => math.max(max, day.received).toDouble(),
+    );
+    final bars = lastSeven.isEmpty
+        ? const [0.0]
+        : lastSeven.map((day) => day.received / maxDay).toList();
+    final methods = _methodTotals(periodTransactions);
+
+    var revealIndex = 0;
+    Widget reveal(Widget child) =>
+        SydexReveal(index: revealIndex++, child: child);
+
     return RefreshIndicator(
       onRefresh: _load,
-      color: _green,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      child: SydexPageList(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: _green,
-                  borderRadius: BorderRadius.circular(12),
+          reveal(
+            SydexScreenHeader(
+              large: false,
+              leading: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ProfileScreen(userName: widget.userName, role: 'owner'),
+                  ),
                 ),
-                child: const Icon(
-                  Icons.account_balance_wallet_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
+                child: ProfileAvatar(widget.userName, size: 44),
               ),
-              const SizedBox(width: 10),
-              Expanded(
+              eyebrow: _todayLabel(),
+              title: '${_greeting()}, ${widget.userName}',
+              actions: [
+                // Wide windows have this button in the top toolbar.
+                if (MediaQuery.sizeOf(context).width < 900)
+                  const ThemeToggleButton(),
+                SydexIconButton(
+                  icon: Icons.notifications_none_rounded,
+                  tooltip: 'Notifications',
+                  onPressed: widget.onOpenNotifications,
+                  badgeCount: _newSalesmanPaymentCount,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          reveal(
+            SydexChoiceChips(
+              options: _mobilePeriods,
+              selected: _mobilePeriods.contains(_period) ? _period : 'Today',
+              onSelected: _selectPeriod,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SydexTwoColumn(
+            gap: 16,
+            primary: [
+          reveal(
+              SydexHeroCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Sydex',
-                      style: TextStyle(
-                        color: _ink,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SydexEyebrow(
+                            _periodLabel(),
+                            color: Colors.white.withValues(alpha: .62),
+                          ),
+                        ),
+                        if (_refreshing)
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _money(periodReceived),
+                        style: const TextStyle(
+                          fontSize: 38,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -1,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
+                    const SizedBox(height: 4),
                     Text(
-                      'Business overview',
-                      style: TextStyle(color: _muted, fontSize: 11),
+                      '$paymentCount payments',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.white.withValues(alpha: .62),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SydexMiniBars(values: bars, height: 64),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SydexHeroTile(
+                            label: 'Cash',
+                            value: _money(methods['cash']!),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: SydexHeroTile(
+                            label: 'Cheque',
+                            value: _money(methods['cheque']!),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: SydexHeroTile(
+                            label: 'Online',
+                            value: _money(methods['online']!),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Search customers',
-                onPressed: widget.onOpenCustomers,
-                icon: Icon(Icons.search_rounded, color: _ink),
+            ),
+            if (OwnerDisplaySettings.show(OwnerDisplaySettings.stats)) ...[
+            const SizedBox(height: 12),
+            reveal(
+              SydexAutoGrid(
+                minItemWidth: 150,
+                itemHeight: 132,
+                maxColumns: 4,
+                children: [
+                  if (OwnerDisplaySettings.show(OwnerDisplaySettings.balances))
+                    SydexStatTile(
+                    icon: Icons.schedule_rounded,
+                    label: 'Outstanding',
+                    value: _money(receivable),
+                    footnote: 'Overdue ${_money(overdue)}',
+                    onTap: widget.onOpenCustomers,
+                  ),
+                  SydexStatTile(
+                    icon: Icons.groups_2_outlined,
+                    label: 'Active customers',
+                    value: '${customers.length}',
+                    footnote: 'Across $_locationCount locations',
+                    onTap: widget.onOpenCustomers,
+                  ),
+                  SydexStatTile(
+                    icon: Icons.shopping_cart_outlined,
+                    label: 'New purchases',
+                    value: _money(periodPurchases),
+                    footnote: 'In selected period',
+                  ),
+                  SydexStatTile(
+                    icon: Icons.check_rounded,
+                    label: 'Payments',
+                    value: '$paymentCount',
+                    footnote: 'In selected period',
+                    onTap: widget.onOpenPayments,
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: 'Notifications',
-                onPressed: widget.onOpenNotifications,
-                icon: Icon(Icons.notifications_none_rounded, color: _ink),
-              ),
+            ),
             ],
-          ),
-          const SizedBox(height: 16),
-          _OwnerReceivableHero(
-            value: _money(receivable),
-            customers: customers.length,
-            overdue: _money(overdue),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _mobileMetric(
-                  'Collected today',
-                  _money(periodReceived),
-                  Icons.south_west_rounded,
-                  _ink,
-                  _surface,
+            if (OwnerDisplaySettings.show(OwnerDisplaySettings.quickActions)) ...[
+            const SizedBox(height: 12),
+            reveal(
+              SydexSection(
+                title: 'Quick actions',
+                child: SydexAutoGrid(
+                  minItemWidth: 70,
+                  itemHeight: 98,
+                  minColumns: 4,
+                  spacing: 4,
+                  runSpacing: 12,
+                  children: [
+                    SydexQuickAction(
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: 'Receive payment',
+                      onTap: widget.onReceivePayment ?? widget.onOpenPayments,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.add_rounded,
+                      label: 'Add sale',
+                      onTap: widget.onRecordPurchase,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.person_add_alt_1_outlined,
+                      label: 'Add customer',
+                      onTap: widget.onAddCustomer,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.route_outlined,
+                      label: 'Routes',
+                      onTap: widget.onOpenRoute,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'View collections',
+                      onTap: widget.onOpenPayments,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.bar_chart_rounded,
+                      label: 'Reports',
+                      onTap: widget.onOpenReports,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.location_on_outlined,
+                      label: 'Visit audit',
+                      onTap: widget.onOpenVisitAudit,
+                    ),
+                    SydexQuickAction(
+                      icon: Icons.badge_outlined,
+                      label: 'Salesmen',
+                      onTap: widget.onOpenSalesmen,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _mobileMetric(
-                  'New purchases',
-                  _money(periodPurchases),
-                  Icons.shopping_bag_outlined,
-                  _ink,
-                  _surface,
+            ),
+            ],
+            if (OwnerDisplaySettings.show(OwnerDisplaySettings.paymentsChart)) ...[
+            const SizedBox(height: 12),
+            reveal(
+              SydexSection(
+                title: 'Payments overview',
+                subtitle: '$_period · $paymentCount payments',
+                actionLabel: 'See all',
+                onAction: widget.onOpenPayments,
+                child: _paymentsChart(days),
+              ),
+            ),
+            ],
+            ],
+            secondary: [
+          if (OwnerDisplaySettings.show(OwnerDisplaySettings.salesmanActivity)) ...[
+          reveal(
+              SydexSection(
+                title: 'Salesman activity',
+                actionLabel: widget.onOpenSalesmen == null ? 'View map' : 'Routes',
+                onAction: widget.onOpenSalesmen ?? widget.onOpenVisitAudit,
+                child: _salesmanActivity(_todaySalesmanActivity, customers),
+              ),
+            ),
+            if (_visitLoadError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Salesman activity is unavailable until visit tracking is configured.',
+                style: TextStyle(color: _muted, fontSize: 11),
+              ),
+            ],
+            const SizedBox(height: 12),
+            ],
+            if (OwnerDisplaySettings.show(OwnerDisplaySettings.recentPayments)) ...[
+            reveal(
+              SydexSection(
+                title: 'Recent payments',
+                actionLabel: 'See all',
+                onAction: widget.onOpenPayments,
+                child: _recentPayments(recent),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ],
+            if (OwnerDisplaySettings.show(OwnerDisplaySettings.locationDue) && OwnerDisplaySettings.show(OwnerDisplaySettings.balances))
+            reveal(
+              SydexSection(
+                title: 'Location-wise due',
+                actionLabel: 'See all',
+                onAction: widget.onOpenCustomers,
+                child: _locationWiseDues(
+                  Map<String, double>.fromEntries(locations.entries.take(5)),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Quick actions',
-            style: TextStyle(
-              color: _ink,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _mobileAction(
-                Icons.person_add_alt_1_rounded,
-                'Customer',
-                widget.onAddCustomer,
-              ),
-              _mobileAction(
-                Icons.payments_outlined,
-                'Payment',
-                widget.onOpenPayments,
-              ),
-              _mobileAction(
-                Icons.shopping_cart_outlined,
-                'Purchase',
-                widget.onRecordPurchase,
-              ),
-              _mobileAction(Icons.route_rounded, 'Route', widget.onOpenRoute),
             ],
-          ),
-          const SizedBox(height: 20),
-          _panel(child: _paymentsChart(days)),
-          const SizedBox(height: 14),
-          _panel(child: _recentPayments(recent)),
-          const SizedBox(height: 14),
-          _panel(child: _salesmanActivity(_todaySalesmanActivity, customers)),
-          const SizedBox(height: 14),
-          _panel(
-            child: _locationWiseDues(
-              Map<String, double>.fromEntries(locations.entries.take(3)),
-            ),
           ),
         ],
       ),
     );
   }
-
-  Widget _mobileMetric(
-    String label,
-    String value,
-    IconData icon,
-    Color color,
-    Color bg,
-  ) => Container(
-    height: 104,
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-    decoration: BoxDecoration(
-      color: bg,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: _line),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: _muted,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            Icon(icon, color: _muted, size: 16),
-          ],
-        ),
-        const Spacer(),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              color: _ink,
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -.6,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _mobileAction(IconData icon, String label, VoidCallback? onTap) =>
-      SizedBox(
-        width: 70,
-        child: SydexPressable(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Column(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: _surface,
-                  border: Border.all(color: _line),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, color: _ink, size: 21),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _ink,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _mobileSectionHeader(
-    String title,
-    String action, {
-    VoidCallback? onTap,
-  }) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          style: TextStyle(
-            color: _ink,
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -.3,
-          ),
-        ),
-      ),
-      GestureDetector(
-        onTap: onTap,
-        child: Text(
-          action,
-          style: TextStyle(
-            color: onTap == null ? _muted : _green,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    ],
-  );
 
   double _overdueAmount(List<Customer> customers) {
     final today = DateTime.now();
@@ -1015,81 +793,16 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     });
   }
 
-  Widget _panel({required Widget child}) => Container(
-    decoration: BoxDecoration(
-      color: _surface,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: _line),
-    ),
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-    child: child,
-  );
 
-  Widget _quickAction(IconData icon, String label, VoidCallback? onPressed) {
-    return SydexPressable(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(12),
-      child: SizedBox(
-        height: 46,
-        child: IgnorePointer(
-          child: OutlinedButton.icon(
-            onPressed: onPressed,
-            icon: Icon(icon, size: 18, color: _ink),
-            label: Text(label),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _ink,
-              backgroundColor: _surface,
-              side: BorderSide(color: _line),
-              minimumSize: const Size(0, 46),
-              textStyle: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-              shape: const StadiumBorder(),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
+  // Every panel sits inside a SydexSection that already shows the title and
+  // action, so the inner header is intentionally empty.
   Widget _panelHeader(
     String title, {
     String action = '',
     VoidCallback? onAction,
-  }) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          style: TextStyle(
-            color: _ink,
-            fontWeight: FontWeight.w700,
-            fontSize: 16,
-            letterSpacing: -.3,
-          ),
-        ),
-      ),
-      if (action.isNotEmpty)
-        TextButton(
-          onPressed: onAction,
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(30, 24),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: Text(
-            action,
-            style: TextStyle(
-              color: _green,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-    ],
-  );
+  }) => const SizedBox.shrink();
+
 
   Widget _paymentsChart(List<_DayTotals> days) {
     final receivedTotal = days.fold<double>(
@@ -1111,14 +824,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Payments overview',
-          action: 'View all',
+          'Payments Overview',
+          action: 'View All',
           onAction: widget.onOpenPayments,
         ),
         const SizedBox(height: 4),
         Text(
-          'Daily collections, ${days.isEmpty ? '' : '${_month(days.first.date.month)} ${days.first.date.year}'}',
-          style: TextStyle(color: _muted, fontSize: 12.5),
+          'Daily collections • ${days.isEmpty ? '' : '${_month(days.first.date.month)} ${days.first.date.year}'}',
+          style: TextStyle(color: _muted, fontSize: 10),
         ),
         const SizedBox(height: 14),
         Row(
@@ -1158,13 +871,13 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     children: [
                       Text(
                         _axis(maxReceived),
-                        style: TextStyle(fontSize: 12, color: _muted),
+                        style: TextStyle(fontSize: 8, color: _muted),
                       ),
                       Text(
                         _axis(maxReceived * .5),
-                        style: TextStyle(fontSize: 12, color: _muted),
+                        style: TextStyle(fontSize: 8, color: _muted),
                       ),
-                      Text('0', style: TextStyle(fontSize: 12, color: _muted)),
+                      Text('0', style: TextStyle(fontSize: 8, color: _muted)),
                     ],
                   ),
                 ),
@@ -1201,9 +914,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                                     ? days[index].date.day.toString()
                                     : '',
                                 maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.visible,
-                                style: TextStyle(fontSize: 12, color: _muted),
+                                style: TextStyle(fontSize: 8, color: _muted),
                               ),
                             ),
                           ),
@@ -1226,11 +937,10 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     required String value,
     required Color color,
   }) => Container(
-    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    padding: const EdgeInsets.all(10),
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: _line),
+      color: color.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(10),
     ),
     child: Row(
       children: [
@@ -1240,7 +950,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(color: _muted, fontSize: 12.5)),
+              Text(label, style: TextStyle(color: _muted, fontSize: 9)),
               const SizedBox(height: 2),
               Text(
                 value,
@@ -1248,9 +958,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: _ink,
-                  fontSize: 18,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: -.4,
                 ),
               ),
             ],
@@ -1266,94 +975,101 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
     return value.round().toString();
   }
 
-  Widget _recentPayments(List<PaymentTransaction> recent) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      _panelHeader(
-        'Recent payments',
-        action: 'View all',
-        onAction: widget.onOpenPayments,
-      ),
-      const SizedBox(height: 7),
-      if (recent.isEmpty) ...[
-        SizedBox(
-          height: 110,
-          child: Center(
-            child: Text(
-              'No payments recorded yet',
-              style: TextStyle(color: _muted, fontSize: 11),
-            ),
-          ),
-        ),
-      ] else
-        ...recent.map(
-          (t) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor:
-                      Theme.of(context).brightness == Brightness.dark
-                      ? Theme.of(context).colorScheme.surfaceContainerHigh
-                      : Theme.of(context).colorScheme.surfaceContainer,
-                  child: Text(
-                    t.customerName.isEmpty
-                        ? '?'
-                        : t.customerName[0].toUpperCase(),
-                    style: TextStyle(
-                      color: _ink,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+  Widget _recentPayments(List<PaymentTransaction> recent) =>
+      ValueListenableBuilder<Map<String, bool>>(
+        valueListenable: OwnerDisplaySettings.values,
+        builder: (context, _, _) =>
+            OwnerDisplaySettings.show(OwnerDisplaySettings.recentPayments)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _panelHeader(
+                    'Recent Payments',
+                    action: 'View All',
+                    onAction: widget.onOpenPayments,
+                  ),
+                  const SizedBox(height: 7),
+                  if (recent.isEmpty) ...[
+                    SizedBox(
+                      height: 110,
+                      child: Center(
+                        child: Text(
+                          'No payments recorded yet',
+                          style: TextStyle(color: _muted, fontSize: 11),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    t.customerName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _ink,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                  ] else
+                    ...recent.map(
+                      (t) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 12,
+                              backgroundColor:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xFF262626)
+                                  : const Color(0xFFF1F0ED),
+                              child: Text(
+                                t.customerName.isEmpty
+                                    ? '?'
+                                    : t.customerName[0].toUpperCase(),
+                                style: TextStyle(
+                                  color: _green,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                t.customerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: _ink,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '+${_money(t.actualAmountReceived)}',
+                              style: TextStyle(
+                                color: _green,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              t.isBounced
+                                  ? Icons.error_outline_rounded
+                                  : Icons.verified_rounded,
+                              size: 13,
+                              color: t.isBounced ? _red : _green,
+                            ),
+                            const SizedBox(width: 7),
+                            SizedBox(
+                              width: 48,
+                              child: Text(
+                                _relativeTime(t.transactionDate),
+                                textAlign: TextAlign.right,
+                                style: TextStyle(color: _muted, fontSize: 9),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '+${_money(t.actualAmountReceived)}',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  t.isBounced
-                      ? Icons.error_outline_rounded
-                      : Icons.verified_rounded,
-                  size: 13,
-                  color: t.isBounced ? _red : _green,
-                ),
-                const SizedBox(width: 7),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 64),
-                  child: Text(
-                    _relativeTime(t.transactionDate),
-                    textAlign: TextAlign.right,
-                    softWrap: false,
-                    style: TextStyle(color: _muted, fontSize: 12.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-    ],
-  );
+                ],
+              )
+            : const SizedBox.shrink(),
+      );
 
   Widget _salesmanActivity(
     List<SalesmanDailyActivity> activities,
@@ -1363,15 +1079,15 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Today’s field activity',
-          action: 'View map',
+          'Today’s Salesman Activity',
+          action: 'View Map',
           onAction: widget.onOpenVisitAudit,
         ),
         const SizedBox(height: 12),
         if (activities.isEmpty)
           Text(
             'No salesman accounts found.',
-            style: TextStyle(color: _muted, fontSize: 12.5),
+            style: TextStyle(color: _muted, fontSize: 10.5),
           )
         else
           ...activities.indexed.expand((entry) {
@@ -1431,16 +1147,16 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     radius: 16,
                     backgroundColor:
                         Theme.of(context).brightness == Brightness.dark
-                        ? Theme.of(context).colorScheme.surfaceContainerHigh
-                        : Theme.of(context).colorScheme.surfaceContainer,
+                        ? const Color(0xFF262626)
+                        : const Color(0xFFF1F0ED),
                     child: Text(
                       activity.salesmanName.trim().isEmpty
                           ? 'S'
                           : activity.salesmanName.trim()[0].toUpperCase(),
                       style: TextStyle(
                         color: _green,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -1453,7 +1169,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           activity.salesmanName,
                           style: TextStyle(
                             color: _ink,
-                            fontSize: 14.5,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1462,19 +1178,19 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           routeLabel,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: _muted, fontSize: 12.5),
+                          style: TextStyle(color: _muted, fontSize: 9.5),
                         ),
                         const SizedBox(height: 5),
                         Text(
                           planned == 0
                               ? '$visited visits recorded today'
                               : '$visited/$planned customers visited today',
-                          style: TextStyle(color: _muted, fontSize: 12.5),
+                          style: TextStyle(color: _muted, fontSize: 9),
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Received ${_money(routePayments.received)} today, ${_money(pending)} still to collect',
-                          style: TextStyle(color: _muted, fontSize: 12.5),
+                          'Received today: ${_money(routePayments.received)}  •  Yet to receive: ${_money(pending)}',
+                          style: TextStyle(color: _muted, fontSize: 9),
                         ),
                         const SizedBox(height: 6),
                         Wrap(
@@ -1499,14 +1215,14 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                           const SizedBox(height: 3),
                           Text(
                             '${planned - visited} customer${planned - visited == 1 ? '' : 's'} not visited yet',
-                            style: TextStyle(color: _orange, fontSize: 12.5),
+                            style: TextStyle(color: _orange, fontSize: 9),
                           ),
                         ],
                         if (visited > 0 && routePayments.received == 0) ...[
                           const SizedBox(height: 3),
                           Text(
                             'Visits recorded with no collection yet',
-                            style: TextStyle(color: _muted, fontSize: 12.5),
+                            style: TextStyle(color: _muted, fontSize: 9),
                           ),
                         ],
                         if (routePayments.paidCustomers.isNotEmpty) ...[
@@ -1515,7 +1231,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                             'Paid: ${routePayments.paidCustomers.join(', ')}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: _green, fontSize: 12.5),
+                            style: TextStyle(color: _green, fontSize: 9),
                           ),
                         ],
                         const SizedBox(height: 5),
@@ -1529,9 +1245,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                                 ? Theme.of(
                                     context,
                                   ).colorScheme.surfaceContainerHighest
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHighest,
+                                : const Color(0xFFF1F0ED),
                             valueColor: AlwaysStoppedAnimation(_green),
                           ),
                         ),
@@ -1543,8 +1257,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     '${(progress * 100).round()}%',
                     style: TextStyle(
                       color: _ink,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -1556,42 +1270,31 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   }
 
   Widget _activityChip(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
     decoration: BoxDecoration(
-      border: Border.all(color: _line),
+      color: color.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(20),
     ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: _ink,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
+    child: Text(
+      label,
+      style: TextStyle(
+        color: color,
+        fontSize: 8.5,
+        fontWeight: FontWeight.w700,
+      ),
     ),
   );
 
   Widget _locationWiseDues(Map<String, double> locations) {
     final entries = locations.entries.take(4).toList();
     final maxDue = entries.isEmpty ? 1.0 : entries.first.value;
-    final colors = [_green, _green, _green, _green];
+    final colors = [_ink, _ink, _blue, _blue];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _panelHeader(
-          'Dues by location',
-          action: 'View all',
+          'Location Wise Due',
+          action: 'View All',
           onAction: widget.onOpenCustomers,
         ),
         const SizedBox(height: 8),
@@ -1600,7 +1303,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               'No outstanding balances by location.',
-              style: TextStyle(color: _muted, fontSize: 12.5),
+              style: TextStyle(color: _muted, fontSize: 10),
             ),
           )
         else
@@ -1625,7 +1328,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       e.key,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _ink, fontSize: 14),
+                      style: TextStyle(color: _ink, fontSize: 13),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1636,11 +1339,9 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                       child: LinearProgressIndicator(
                         value: (e.value / maxDue).clamp(0.0, 1.0).toDouble(),
                         minHeight: 6,
-                        backgroundColor: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
+                        backgroundColor: color.withValues(alpha: .12),
                         valueColor: AlwaysStoppedAnimation(
-                          color.withValues(alpha: 1 - i * .18),
+                          color.withValues(alpha: .7),
                         ),
                       ),
                     ),
@@ -1650,8 +1351,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                     _money(e.value),
                     style: TextStyle(
                       color: _ink,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -1700,166 +1401,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
   ][month - 1];
 }
 
-class _OwnerReceivableHero extends StatelessWidget {
-  const _OwnerReceivableHero({
-    required this.value,
-    required this.customers,
-    required this.overdue,
-  });
 
-  final String value;
-  final int customers;
-  final String overdue;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // A solid, deep panel reads as more considered than a gradient wash.
-    final panel = isDark
-        ? SydexTokens.darkSurfaceRaised
-        : Color.lerp(scheme.primary, Colors.black, .12)!;
-    const ink = Color(0xFFF2F5F2);
-    const soft = Color(0xB3F2F5F2);
-    const brass = SydexTokens.brassSoft;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(26, 24, 26, 22),
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(SydexTokens.radiusLarge),
-        border: isDark ? Border.all(color: SydexTokens.darkBorder) : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              Container(width: 18, height: 2, color: brass),
-              const SizedBox(width: 10),
-              const Text(
-                'Total receivable',
-                style: TextStyle(
-                  color: soft,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: .1,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: const TextStyle(
-                color: ink,
-                fontSize: 44,
-                height: 1,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1.8,
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Container(height: 1, color: const Color(0x1FFFFFFF)),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Across $customers customers',
-                  style: const TextStyle(color: soft, fontSize: 13),
-                ),
-              ),
-              Text(
-                'Overdue $overdue',
-                style: TextStyle(
-                  color: brass,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.title,
-    required this.value,
-    required this.foot,
-    required this.icon,
-    required this.color,
-  });
-  final String title;
-  final String value;
-  final String foot;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Icon(icon, color: scheme.onSurfaceVariant, size: 18),
-            ],
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                color: scheme.onSurface,
-                fontSize: 28,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1,
-              ),
-            ),
-          ),
-          Text(
-            foot,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _SalesmanTodayPayments {
   double received = 0;
@@ -1902,7 +1444,7 @@ class _DailyCollectionLinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty || size.isEmpty) return;
     final gridPaint = Paint()
-      ..color = gridColor.withValues(alpha: .8)
+      ..color = gridColor.withValues(alpha: .65)
       ..strokeWidth = 1;
     for (var i = 0; i < 4; i++) {
       final y = size.height * i / 3;
@@ -1937,7 +1479,7 @@ class _DailyCollectionLinePainter extends CustomPainter {
     canvas.drawPath(
       fillPath,
       Paint()
-        ..color = lineColor.withValues(alpha: .07)
+        ..color = lineColor.withValues(alpha: .12)
         ..style = PaintingStyle.fill,
     );
     canvas.drawPath(
@@ -1945,11 +1487,14 @@ class _DailyCollectionLinePainter extends CustomPainter {
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = 2.5
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawCircle(points.last, 3.5, Paint()..color = lineColor);
+    final dotPaint = Paint()..color = lineColor;
+    for (final point in points) {
+      canvas.drawCircle(point, 2.5, dotPaint);
+    }
   }
 
   @override

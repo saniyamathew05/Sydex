@@ -1,22 +1,31 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'screens/owner/owner_main_screen.dart';
 
 import 'screens/salesman/salesman_home.dart';
+import 'screens/onboarding/onboarding_screen.dart';
 
 import 'services/theme_controller.dart';
+import 'services/history_display_settings.dart';
+import 'services/profile_store.dart';
+import 'services/session_policy.dart';
+import 'services/owner_display_settings.dart';
 
 import 'services/auth_service.dart';
+import 'services/login_connection.dart';
 import 'services/business_date_service.dart';
-import 'services/preference_migration.dart';
 import 'services/currency_formatter.dart';
-import 'theme/sydex_tokens.dart';
 import 'theme/sydex_theme.dart';
+import 'widgets/desktop_canvas.dart';
+import 'widgets/sydex_ui.dart';
+import 'theme/workspace_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,23 +46,16 @@ Future<void> main() async {
     publishableKey: supabasePublishableKey,
   );
 
-  // Move settings saved by earlier app versions to Sydex keys first.
-  await PreferenceMigration.run();
-
-  // Owner sessions are not restored across app launches, so a closed
-  // shop computer or shared phone never reopens the business account. This
-  // also covers closes where the OS ended the process before lifecycle
-  // cleanup ran. Salesmen stay signed in so a phone that Android closes in
-  // the background does not log them out in the middle of a route.
-  // A web confirmation callback is preserved long enough for AuthGate to
-  // exchange its one-time code for a session.
+  // Sessions are intentionally not restored across app launches. This keeps
+  // a closed/shared device from reopening the last business account, even if
+  // the operating system terminated the process before lifecycle cleanup ran.
+  // Preserve a web confirmation callback long enough for AuthGate to exchange
+  // its one-time code for a session. Other launches still start signed out.
   final hasConfirmationCode =
       kIsWeb && Uri.base.queryParameters['code']?.trim().isNotEmpty == true;
   final hasPendingGoogleSignIn = await AuthService.hasPendingGoogleSignIn();
-  final keepSession = await AuthService.keepsSessionAfterClose();
-  if (!hasConfirmationCode && !hasPendingGoogleSignIn && !keepSession) {
+  if (!hasConfirmationCode && !hasPendingGoogleSignIn) {
     try {
-      await AuthService.clearSessionRole();
       await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
     } catch (error) {
       debugPrint('Could not clear the previous local session: $error');
@@ -61,10 +63,14 @@ Future<void> main() async {
   }
 
   await ThemeController.loadTheme();
+  await HistoryDisplaySettings.load();
+  await OwnerDisplaySettings.load();
+  await ProfileStore.loadDevice();
   await CurrencyFormatter.load();
   await BusinessDateService.load();
+  await OnboardingStore.load();
 
-  runApp(const SydexApp());
+  runApp(const BusinessPaymentApp());
 }
 
 // ============================================================
@@ -73,84 +79,184 @@ Future<void> main() async {
 
 // ============================================================
 
-class SydexApp extends StatefulWidget {
-  const SydexApp({super.key});
+class BusinessPaymentApp extends StatefulWidget {
+  const BusinessPaymentApp({super.key});
 
   @override
-  State<SydexApp> createState() => _SydexAppState();
+  State<BusinessPaymentApp> createState() => _BusinessPaymentAppState();
 }
 
-class _SydexAppState extends State<SydexApp> with WidgetsBindingObserver {
-  Future<void>? _closeSignOut;
+class _BusinessPaymentAppState extends State<BusinessPaymentApp>
+    with WidgetsBindingObserver {
+  /// Signed-in owners are logged out after this long without any interaction.
+  static const _idleLimit = SessionPolicy.idleLimit;
+
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  Timer? _idleTimer;
+  DateTime _lastActivity = DateTime.now();
+  bool _signingOut = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
+    _restartIdleTimer();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
+    _idleTimer?.cancel();
     super.dispose();
+  }
+
+  bool _onKeyEvent(KeyEvent event) {
+    _recordActivity();
+    return false;
+  }
+
+  void _recordActivity() {
+    final now = DateTime.now();
+    // Pointer moves fire very often; restarting the timer once a second is
+    // plenty for a limit of several minutes.
+    if (now.difference(_lastActivity) < const Duration(seconds: 1)) return;
+    _lastActivity = now;
+    _restartIdleTimer();
+  }
+
+  void _restartIdleTimer() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idleLimit, () {
+      if (DateTime.now().difference(_lastActivity) >= _idleLimit) {
+        unawaited(
+          _signOutForSecurity(SessionPolicy.idleMessage),
+        );
+      } else {
+        _restartIdleTimer();
+      }
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached) {
-      unawaited(_signOutOnClose());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        // Timers do not run while a mobile app is in the background, so
+        // check the elapsed time when the app comes back.
+        if (DateTime.now().difference(_lastActivity) >= _idleLimit) {
+          unawaited(
+            _signOutForSecurity(SessionPolicy.idleMessage),
+          );
+        } else {
+          _restartIdleTimer();
+        }
+      case AppLifecycleState.detached:
+        // The app is closing: drop the local session. Every launch also
+        // starts signed out (see main), in case the OS kills the process
+        // before this runs.
+        unawaited(
+          Supabase.instance.client.auth
+              .signOut(scope: SignOutScope.local)
+              .catchError((_) {}),
+        );
+      default:
+        break;
     }
   }
 
-  Future<void> _signOutOnClose() => _closeSignOut ??= _performSignOutOnClose();
-
-  Future<void> _performSignOutOnClose() async {
-    final auth = Supabase.instance.client.auth;
-    if (auth.currentSession == null) return;
-    // Only owners are signed out when the app is fully closed.
-    if (await AuthService.keepsSessionAfterClose()) return;
-    try {
-      await AuthService.clearSessionRole();
-      await auth.signOut(scope: SignOutScope.local);
-    } catch (error) {
-      // The launch-time logout below also covers forced closes and shutdowns
-      // where Flutter cannot finish this asynchronous cleanup.
-      debugPrint('Could not complete sign-out while closing the app: $error');
+  Future<void> _signOutForSecurity(String message) async {
+    if (_signingOut) return;
+    if (!SessionPolicy.signsOutWhenIdle ||
+        Supabase.instance.client.auth.currentUser == null) {
+      _lastActivity = DateTime.now();
+      _restartIdleTimer();
+      return;
     }
+    _signingOut = true;
+    try {
+      await AuthService.signOut();
+    } catch (error) {
+      debugPrint('Automatic sign-out could not reach the server: $error');
+      try {
+        await Supabase.instance.client.auth.signOut(
+          scope: SignOutScope.local,
+        );
+      } catch (_) {}
+    }
+    _navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const AuthGate()),
+      (route) => false,
+    );
+    _messengerKey.currentState?.showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+    _signingOut = false;
+    _lastActivity = DateTime.now();
+    _restartIdleTimer();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: ThemeController.appearance,
-      builder: (context, _) {
-        final accent = ThemeController.accentColor.value;
-        final contrast = ThemeController.highContrast.value;
-        return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeController.themeMode,
+      builder: (context, themeMode, _) => ValueListenableBuilder<Color>(
+        valueListenable: ThemeController.accentColor,
+        builder: (context, accent, _) => MaterialApp(
           debugShowCheckedModeBanner: false,
+
           title: 'Sydex',
-          themeMode: ThemeController.themeMode.value,
-          theme: SydexTheme.light(accent, highContrast: contrast),
-          darkTheme: SydexTheme.dark(accent, highContrast: contrast),
-          // The app's text size setting multiplies the phone's own setting,
-          // capped so screens stay usable.
-          builder: (context, child) {
-            final media = MediaQuery.of(context);
-            final system = media.textScaler.scale(16) / 16;
-            final scale = (system * ThemeController.textScale.value).clamp(
-              1.0,
-              1.6,
-            );
-            return MediaQuery(
-              data: media.copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            );
-          },
+
+          themeMode: themeMode,
+          themeAnimationDuration:
+              (MediaQuery.maybeOf(context)?.disableAnimations ??
+                  WidgetsBinding
+                      .instance
+                      .platformDispatcher
+                      .accessibilityFeatures
+                      .disableAnimations)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+
+          theme: workspaceTheme(buildSydexTheme(Brightness.light, accent)),
+
+          darkTheme: workspaceTheme(buildSydexTheme(Brightness.dark, accent)),
+
+          navigatorKey: _navigatorKey,
+          scaffoldMessengerKey: _messengerKey,
+          builder: (context, child) => DesktopCanvas(
+            child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _recordActivity(),
+            onPointerMove: (_) => _recordActivity(),
+            onPointerSignal: (_) => _recordActivity(),
+            child: ValueListenableBuilder<String>(
+              valueListenable: ProfileStore.textSize,
+              builder: (context, _, _) {
+                final device = MediaQuery.textScalerOf(context).scale(1);
+                // Never smaller than the phone's own larger-text setting.
+                final wanted = device * ProfileStore.textScale;
+                final scale = wanted > 1.5
+                    ? (device > 1.5 ? device : 1.5)
+                    : wanted;
+                return MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child ?? const SizedBox.shrink(),
+                );
+              },
+            ),
+          ),
+          ),
           home: const AuthGate(),
-        );
-      },
+        ),
+      ),
     );
   }
+
 }
 
 // ============================================================
@@ -275,7 +381,6 @@ class _AuthGateState extends State<AuthGate> {
       }
 
       final role = profile['role'] as String;
-      await AuthService.rememberSessionRole(role);
 
       final name = profile['name'] as String;
 
@@ -283,12 +388,14 @@ class _AuthGateState extends State<AuthGate> {
       if (!mounted) return;
 
       if (role == 'owner') {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => OwnerMainScreen(userName: name)),
+          (_) => false,
         );
       } else if (role == 'salesman') {
-        Navigator.of(context).pushReplacement(
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => SalesmanHome(userName: name)),
+          (_) => false,
         );
       } else {
         await AuthService.signOut();
@@ -313,6 +420,9 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_emailConfirmed) return const EmailConfirmedScreen();
+    if (!OnboardingStore.seen.value && !isLoading) {
+      return OnboardingScreen(onFinished: () => setState(() {}));
+    }
     if (isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -340,13 +450,6 @@ class EmailConfirmedScreen extends StatelessWidget {
                   color: colors.surface,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: colors.outlineVariant),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: .07),
-                      blurRadius: 28,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -360,7 +463,7 @@ class EmailConfirmedScreen extends StatelessWidget {
                     Text(
                       'Email confirmed',
                       style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
                     Text(
@@ -437,12 +540,19 @@ class WelcomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = ThemeController.accentColor.value;
-    final heroColor = Color.lerp(accent, Colors.black, .14)!;
-    const actionSurface = SydexTokens.background;
-    const actionText = SydexTokens.text;
-    const actionMuted = SydexTokens.muted;
+    final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
-    final isWide = size.width >= 760;
+    // A phone turned sideways is wide but too short for the two-panel layout.
+    final isWide = size.width >= 760 && size.height >= 540;
+    // Wide screens keep a dark brand panel; phones use the light layout.
+    final heroColor = isWide ? SydexColors.hero(context) : scheme.surfaceContainerLowest;
+    final onHero = isWide ? Colors.white : scheme.onSurface;
+    final onHeroMuted = isWide
+        ? Colors.white.withValues(alpha: .72)
+        : scheme.onSurfaceVariant;
+    final actionSurface = scheme.surfaceContainerLowest;
+    final actionText = scheme.onSurface;
+    final actionMuted = scheme.onSurfaceVariant;
     final isCompactPhone = !isWide && size.height < 720;
     final heroContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,60 +562,41 @@ class WelcomeScreen extends StatelessWidget {
       children: [
         Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: .14)),
-              ),
-              child: const Icon(
-                Icons.account_balance_wallet_rounded,
-                color: Colors.white,
-              ),
-            ),
+            SydexLogoMark(size: 40, inverted: isWide),
             const SizedBox(width: 12),
-            const Text(
+            Text(
               'Sydex',
               style: TextStyle(
-                color: Colors.white,
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -.5,
+                color: onHero,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
         ),
-        if (isWide) const Spacer() else const SizedBox(height: 20),
-        Container(width: 28, height: 2, color: SydexTokens.brassSoft),
-        SizedBox(height: isWide ? 22 : 14),
+        if (isWide) const Spacer() else const SizedBox(height: 44),
         Text(
           'Your business.\nBeautifully balanced.',
           style: TextStyle(
-            color: Colors.white,
-            fontSize: isWide ? 48 : (isCompactPhone ? 28 : 31),
-            height: 1.02,
-            letterSpacing: isWide ? -2 : -1.3,
+            color: onHero,
+            fontSize: isWide ? 34 : 34,
+            height: 1.08,
+            letterSpacing: -1,
             fontWeight: FontWeight.w600,
           ),
         ),
-        SizedBox(height: isWide ? 18 : 10),
+        const SizedBox(height: 12),
         Text(
           'A clear view of collections, balances, and customers.',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: .72),
-            fontSize: isWide ? 17 : 15,
-            height: 1.45,
-          ),
+          style: TextStyle(color: onHeroMuted, fontSize: 15),
         ),
         if (isWide) ...[
           const SizedBox(height: 26),
           _WelcomeFeatureCarousel(accent: accent),
           const Spacer(),
         ] else ...[
-          const SizedBox(height: 20),
-          _WelcomeFeatureCarousel(accent: accent, height: 282),
+          const SizedBox(height: 18),
+          _MobileWelcomeBenefits(compact: isCompactPhone),
         ],
       ],
     );
@@ -524,36 +615,28 @@ class WelcomeScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                isWide
-                    ? 'Every payment. Every customer. In one place.'
-                    : 'Keep your business moving.',
-                style: TextStyle(
-                  color: actionText,
-                  fontSize: isWide ? 30 : 24,
-                  height: 1.12,
-                  letterSpacing: isWide ? -1 : -.7,
-                  fontWeight: FontWeight.w700,
+              if (isWide) ...[
+                Text(
+                  'Every payment. Every customer. In one place.',
+                  style: TextStyle(
+                    color: actionText,
+                    fontSize: 27,
+                    height: 1.15,
+                    letterSpacing: -.6,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              SizedBox(height: isWide ? 12 : 8),
-              Text(
-                'Manage customer balances, record collections, and keep your business moving.',
-                style: const TextStyle(
-                  color: actionMuted,
-                  fontSize: 15,
-                  height: 1.5,
+                const SizedBox(height: 12),
+                Text(
+                  'Manage customer balances, record collections, and keep your business moving.',
+                  style: TextStyle(color: actionMuted, height: 1.45),
                 ),
-              ),
-              SizedBox(height: isWide ? 32 : 20),
+                const SizedBox(height: 28),
+              ],
               SizedBox(
                 width: double.infinity,
-                height: 54,
+                height: isWide ? 50 : 48,
                 child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: Colors.white,
-                  ),
                   onPressed: () => _openRegistration(context),
                   child: const Text('Get started'),
                 ),
@@ -561,13 +644,8 @@ class WelcomeScreen extends StatelessWidget {
               SizedBox(height: isWide ? 10 : 8),
               SizedBox(
                 width: double.infinity,
-                height: 54,
+                height: isWide ? 50 : 48,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: actionText,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: SydexTokens.borderStrong),
-                  ),
                   onPressed: () => _openSignIn(context),
                   child: const Text('Sign in'),
                 ),
@@ -577,8 +655,8 @@ class WelcomeScreen extends StatelessWidget {
                 'Marketing Executive accounts are created and assigned by the business owner.',
                 style: TextStyle(
                   color: actionMuted,
-                  fontSize: 12.5,
-                  height: 1.45,
+                  fontSize: isWide ? 12 : 11,
+                  height: 1.35,
                 ),
               ),
             ],
@@ -596,25 +674,77 @@ class WelcomeScreen extends StatelessWidget {
                   Expanded(child: actions),
                 ],
               )
-            : LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
-                    ),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          hero,
-                          Expanded(child: actions),
-                        ],
-                      ),
+            : CustomScrollView(
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: SizedBox(width: double.infinity, child: hero),
+                        ),
+                        actions,
+                      ],
                     ),
                   ),
-                ),
+                ],
               ),
       ),
+    );
+  }
+}
+
+class _MobileWelcomeBenefits extends StatelessWidget {
+  const _MobileWelcomeBenefits({required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      (Icons.people_alt_outlined, 'Customers'),
+      (Icons.payments_outlined, 'Collections'),
+      (Icons.receipt_long_outlined, 'Ledger'),
+    ];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: items
+          .map(
+            (item) => Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 9 : 11,
+                vertical: compact ? 6 : 8,
+              ),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    item.$1,
+                    size: 15,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    item.$2,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 }
@@ -630,9 +760,8 @@ enum _WelcomePreview {
 }
 
 class _WelcomeFeatureCarousel extends StatefulWidget {
-  const _WelcomeFeatureCarousel({required this.accent, this.height = 260});
+  const _WelcomeFeatureCarousel({required this.accent});
   final Color accent;
-  final double height;
 
   @override
   State<_WelcomeFeatureCarousel> createState() =>
@@ -740,7 +869,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
               'TODAY’S COLLECTIONS',
               style: TextStyle(
                 fontSize: 10,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
                 color: Colors.black.withValues(alpha: .52),
               ),
             ),
@@ -776,7 +905,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
                 'NEW PURCHASE',
                 style: TextStyle(
                   fontSize: 10,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   color: Colors.black54,
                 ),
               ),
@@ -784,7 +913,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
               const Text(
                 'Atlas Supplies',
                 style: TextStyle(
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   color: Colors.black87,
                 ),
               ),
@@ -799,7 +928,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
                   'Total  8,000',
                   style: TextStyle(
                     color: widget.accent,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -814,7 +943,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
               'TODAY’S ROUTE',
               style: TextStyle(
                 fontSize: 10,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
                 color: Colors.black54,
               ),
             ),
@@ -894,7 +1023,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
                     'RECEIVE PAYMENT',
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                       color: Colors.black54,
                     ),
                   ),
@@ -903,7 +1032,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
                     'Payment QR',
                     style: TextStyle(
                       fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                       color: Colors.black87,
                     ),
                   ),
@@ -940,7 +1069,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
             value,
             style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: Colors.black87,
             ),
           ),
@@ -1048,7 +1177,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
             value,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: positive ? widget.accent : Colors.black87,
             ),
           ),
@@ -1069,7 +1198,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
           label.toUpperCase(),
           style: const TextStyle(
             fontSize: 9,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
             color: Colors.black54,
           ),
         ),
@@ -1078,7 +1207,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
           value,
           style: const TextStyle(
             fontSize: 16,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
             color: Colors.black87,
           ),
         ),
@@ -1095,7 +1224,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
   Widget build(BuildContext context) => Column(
     children: [
       SizedBox(
-        height: widget.height,
+        height: 260,
         child: PageView.builder(
           controller: _controller,
           itemCount: _features.length,
@@ -1132,7 +1261,7 @@ class _WelcomeFeatureCarouselState extends State<_WelcomeFeatureCarousel> {
                               style: const TextStyle(
                                 color: Colors.black54,
                                 fontSize: 10,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -1207,7 +1336,7 @@ class _FeatureCustomerRow extends StatelessWidget {
             name.characters.first,
             style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: Colors.black87,
             ),
           ),
@@ -1227,8 +1356,8 @@ class _FeatureCustomerRow extends StatelessWidget {
           amount,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w800,
-            color: cleared ? const Color(0xFF16845A) : const Color(0xFFC44747),
+            fontWeight: FontWeight.w600,
+            color: cleared ? const Color(0xFF77736C) : const Color(0xFFC44747),
           ),
         ),
       ],
@@ -1279,6 +1408,7 @@ class _LoginScreenState extends State<LoginScreen>
       end: Offset.zero,
     ).animate(curved);
     _introController.forward();
+    BusinessDateService.refreshAutomaticDate();
 
     if (widget.initialError != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1343,31 +1473,20 @@ class _LoginScreenState extends State<LoginScreen>
       final name = profile['name'] as String;
 
       final role = profile['role'] as String;
-      await AuthService.rememberSessionRole(role);
 
       if (!mounted) return;
 
       if (role == 'owner') {
-        Navigator.pushReplacement(
-          context,
-
-          MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
-        );
+        _openHome(OwnerMainScreen(userName: name));
       } else if (role == 'salesman') {
-        Navigator.pushReplacement(
-          context,
-
-          MaterialPageRoute(builder: (_) => SalesmanHome(userName: name)),
-        );
+        _openHome(SalesmanHome(userName: name));
       } else {
         await AuthService.signOut();
 
         throw Exception('This account has an invalid role.');
       }
-    } on AuthException catch (error) {
-      _showError(error.message);
     } catch (error) {
-      _showError(error.toString().replaceFirst('Exception: ', ''));
+      _showError(LoginConnection.errorMessage(error));
     } finally {
       if (mounted) {
         setState(() {
@@ -1375,6 +1494,16 @@ class _LoginScreenState extends State<LoginScreen>
         });
       }
     }
+  }
+
+  /// Opens the signed-in home with nothing left underneath it. If the welcome
+  /// page stayed below, going back from any tab would land there and look
+  /// like a sign-out.
+  void _openHome(Widget home) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => home),
+      (_) => false,
+    );
   }
 
   Future<void> _signInWithGoogle() async {
@@ -1462,39 +1591,34 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Phones show the form directly on the page; wide screens keep a card.
+    final framed = MediaQuery.sizeOf(context).width >= 760;
     final card = Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .05),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-      ),
+      padding: framed ? const EdgeInsets.all(28) : EdgeInsets.zero,
+      decoration: framed
+          ? BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: colors.outlineVariant),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Please enter your details',
-            style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Welcome back',
+            'Welcome back.',
             style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -.6,
+              fontSize: framed ? 30 : 36,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -1,
+              height: 1.05,
               color: colors.onSurface,
             ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Sign in to your business ledger.',
+            style: TextStyle(fontSize: 15, color: colors.onSurfaceVariant),
           ),
           const SizedBox(height: 28),
           TextField(
@@ -1609,30 +1733,26 @@ class _LoginScreenState extends State<LoginScreen>
                         icon: const Icon(Icons.arrow_back_rounded),
                       ),
                       const SizedBox(width: 4),
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.account_balance_wallet_rounded,
-                          color: colors.primary,
-                          size: 20,
-                        ),
-                      ),
+                      const SydexLogoMark(size: 36),
                       const SizedBox(width: 10),
                       Text(
                         'Sydex',
                         style: TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                           color: colors.onSurface,
                         ),
                       ),
                     ],
                   ),
+                  if (!kIsWeb &&
+                      defaultTargetPlatform == TargetPlatform.windows) ...[
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _WindowsBusinessDateSelector(colors: colors),
+                    ),
+                  ],
                   const SizedBox(height: 40),
                   card,
                   const SizedBox(height: 18),
@@ -1679,6 +1799,60 @@ class _LoginScreenState extends State<LoginScreen>
   }
 }
 
+class _WindowsBusinessDateSelector extends StatelessWidget {
+  const _WindowsBusinessDateSelector({required this.colors});
+  final ColorScheme colors;
+
+  String _label(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: BusinessDateService.selectedDate,
+      builder: (context, date, _) => ValueListenableBuilder<bool>(
+        valueListenable: BusinessDateService.isManual,
+        builder: (context, manual, _) => Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.event_outlined, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Business date: ${_label(date)}${manual ? ' • selected' : ' • today'}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now().add(const Duration(days: 366)),
+                  );
+                  if (picked != null) await BusinessDateService.setDate(picked);
+                },
+                child: const Text('Choose'),
+              ),
+              TextButton(
+                onPressed: manual ? BusinessDateService.useToday : null,
+                child: const Text('Today'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GoogleMark extends StatelessWidget {
   const _GoogleMark();
 
@@ -1689,7 +1863,7 @@ class _GoogleMark extends StatelessWidget {
       style: TextStyle(
         color: Color(0xFF4285F4),
         fontSize: 20,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w600,
       ),
     );
   }
@@ -1848,29 +2022,20 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color.lerp(colors.primary, Colors.black, .22)!,
-                            colors.primary,
-                          ],
-                        ),
+                        color: SydexColors.hero(context),
                         borderRadius: BorderRadius.circular(24),
                       ),
                       child: const Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.eco_rounded,
-                            color: Colors.white,
-                            size: 34,
-                          ),
+                          SydexLogoMark(size: 38, inverted: true),
                           SizedBox(height: 14),
                           Text(
                             'Welcome to Sydex',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 24,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           SizedBox(height: 6),
@@ -1889,7 +2054,7 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
                       'Business details',
                       style: TextStyle(
                         fontSize: 20,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                         color: colors.onSurface,
                       ),
                     ),
@@ -1910,8 +2075,8 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
                           v!.trim().isEmpty ? 'Enter company name' : null,
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: _selectedMarket,
+                    DropdownButtonFormField<String>( isExpanded: true,
+                      initialValue: _selectedMarket,
                       decoration: _decoration(
                         'Business location',
                         Icons.public_outlined,
@@ -1927,8 +2092,9 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
                       onChanged: _loading
                           ? null
                           : (value) {
-                              if (value != null)
+                              if (value != null) {
                                 setState(() => _selectedMarket = value);
+                              }
                             },
                     ),
                     const SizedBox(height: 10),
@@ -1975,8 +2141,17 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
                                   setState(() => _obscure = !_obscure),
                             ),
                           ),
-                      validator: (v) =>
-                          v!.length < 12 ? 'Use at least 12 characters' : null,
+                      validator: (v) {
+                        final value = v ?? '';
+                        if (value.length < 12) {
+                          return 'Use at least 12 characters';
+                        }
+                        if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
+                            !RegExp(r'[0-9]').hasMatch(value)) {
+                          return 'Include at least one letter and one number';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 18),
                     SizedBox(

@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
-import '../../widgets/entry_date_button.dart';
-import '../../services/currency_formatter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../widgets/desktop_workspace.dart';
+import '../../widgets/profile_avatar.dart';
+import '../../widgets/root_back_guard.dart';
+import '../../services/owner_display_settings.dart';
+import '../../services/profile_store.dart';
+import '../../services/session_policy.dart';
+import '../../services/supabase_pagination.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Optional owner helpers remain available for compatibility with older layouts.
+// ignore_for_file: unused_field, unused_element, unused_element_parameter
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 
@@ -20,18 +26,20 @@ import '../../models/transaction.dart';
 import '../../services/customer_service.dart';
 
 import '../../services/transaction_service.dart';
+import '../../services/currency_formatter.dart';
 import '../../services/payment_method_breakdown.dart';
-import '../../services/tutorial_service.dart';
-import '../settings/tutorial_screen.dart';
 
 import '../settings/settings_screen.dart';
+import '../settings/profile_screen.dart';
 
 import 'owner_reports_screen.dart';
 import 'owner_dashboard.dart';
 
-import 'salesman_visit_audit_screen.dart';
 import 'owner_route_management_screen.dart';
 import 'owner_notifications_screen.dart';
+import '../../widgets/edit_payment_dialog.dart';
+import '../../theme/sydex_theme.dart';
+import '../../widgets/sydex_ui.dart';
 
 class OwnerMainScreen extends StatefulWidget {
   final String userName;
@@ -45,26 +53,56 @@ class OwnerMainScreen extends StatefulWidget {
 class _OwnerMainScreenState extends State<OwnerMainScreen> {
   int _selectedIndex = 0;
   bool _showMobileRoutes = false;
+  final Set<int> _visitedDesktopPages = {0};
 
   bool _isInitialLoading = true;
+
+  String get _userName => ProfileStore.name.value ?? widget.userName;
 
   @override
   void initState() {
     super.initState();
+    SessionPolicy.signsOutWhenIdle = true;
+    ProfileStore.name.addListener(_refresh);
+    OwnerDisplaySettings.values.addListener(_refresh);
+    _openStartPage();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _loadData();
-        _showTutorialIfNeeded();
       }
     });
   }
 
-  Future<void> _showTutorialIfNeeded() async {
-    if (!await TutorialService.shouldShowOnLogin() || !mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const TutorialScreen(role: 'owner')),
-    );
+  @override
+  void dispose() {
+    ProfileStore.name.removeListener(_refresh);
+    OwnerDisplaySettings.values.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  /// Opens the page chosen in My profile, unless the owner has already moved.
+  Future<void> _openStartPage() async {
+    await ProfileStore.loadUser();
+    final page = ProfileStore.startPage.value;
+    if (!mounted || page == 0 || _selectedIndex != 0 || _showMobileRoutes) {
+      return;
+    }
+    setState(() {
+      if (page == 3) {
+        if (_desktopLayout) {
+          _selectedIndex = 4;
+        } else {
+          _showMobileRoutes = true;
+        }
+      } else {
+        _selectedIndex = page;
+      }
+    });
   }
 
   Future<void> _loadData() async {
@@ -76,10 +114,12 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
 
     try {
       await CustomerService.loadCustomers();
-
-      await TransactionService.loadCustomerBalances();
-
-      await TransactionService.loadTransactions();
+      // Balances and transactions are independent once customers are loaded.
+      // Fetch them together to reduce dashboard startup latency.
+      await Future.wait([
+        TransactionService.loadCustomerBalances(),
+        TransactionService.loadTransactions(),
+      ]);
     } finally {
       if (mounted) {
         setState(() {
@@ -129,17 +169,16 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
     });
   }
 
+  bool _desktopLayout = false;
+
   void _openReports() {
-    setState(() {
-      _selectedIndex = 3;
-    });
-  }
-
-  Future<void> _openVisitAudit() async {
-    await Navigator.push(
+    if (_desktopLayout) {
+      setState(() => _selectedIndex = 3);
+      return;
+    }
+    Navigator.push(
       context,
-
-      MaterialPageRoute(builder: (_) => const SalesmanVisitAuditScreen()),
+      MaterialPageRoute(builder: (_) => const OwnerReportsScreen()),
     );
   }
 
@@ -163,7 +202,7 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
     );
   }
 
-  void _openRouteMap() {
+  void _openVisitAudit() {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -189,7 +228,7 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
     final saved = await Navigator.push<bool>(
       context,
 
-      MaterialPageRoute(builder: (_) => PaymentScreen(customer: customer)),
+      MaterialPageRoute(builder: (_) => PaymentScreen(customer: customer, offerLocation: true)),
     );
 
     if (saved == true && mounted) {
@@ -203,7 +242,49 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
 
       MaterialPageRoute(
         builder: (_) =>
-            SettingsScreen(role: 'owner', userName: widget.userName),
+            SettingsScreen(role: 'owner', userName: _userName),
+      ),
+    );
+  }
+
+  Widget _desktopToolbar(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.workspaces_outline, color: colors.primary, size: 18),
+          const SizedBox(width: 10),
+          const Text(
+            'Owner workspace',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          const ThemeToggleButton(),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            onPressed: _openAddCustomer,
+            icon: const Icon(Icons.person_add_alt_1, size: 17),
+            label: const Text('Add customer'),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: _openAddPurchase,
+            icon: const Icon(Icons.add, size: 17),
+            label: const Text('Add sale'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: _openReceivePayment,
+            icon: const Icon(Icons.south_west, size: 17),
+            label: const Text('Receive payment'),
+          ),
+        ],
       ),
     );
   }
@@ -212,14 +293,12 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
   Widget build(BuildContext context) {
     final baseTheme = Theme.of(context);
 
-    // The global SydexTheme already carries the owner styling; keep the
-    // wrapper so pages below continue to resolve the same Theme instance.
+    // The Sydex theme already defines every surface; use it unchanged.
     final polishedTheme = baseTheme;
-    final colors = baseTheme.colorScheme;
 
     final pages = [
       OwnerDashboard(
-        userName: widget.userName,
+        userName: _userName,
         onRecordPurchase: _openAddPurchase,
         onAddCustomer: _openAddCustomer,
         onOpenCustomers: _openCustomers,
@@ -227,6 +306,9 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
         onOpenNotifications: _openNotifications,
         onOpenVisitAudit: _openVisitAudit,
         onOpenRoute: _openPlaces,
+        onOpenReports: _openReports,
+        onReceivePayment: _openReceivePayment,
+        onOpenSalesmen: _openSalesmen,
       ),
 
       const CustomersScreen(),
@@ -234,11 +316,14 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
       const PaymentsScreen(),
 
       const OwnerReportsScreen(),
+
+      SettingsScreen(role: 'owner', userName: _userName),
     ];
 
+    _visitedDesktopPages.add(_selectedIndex);
     final desktopPages = <Widget>[
       OwnerDashboard(
-        userName: widget.userName,
+        userName: _userName,
         onOpenPayments: _openPayments,
         onOpenNotifications: _openNotifications,
         onOpenCustomers: _openCustomers,
@@ -246,15 +331,29 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
         onOpenRoute: _openPlaces,
         onAddCustomer: _openAddCustomer,
         onRecordPurchase: _openAddPurchase,
+        onOpenReports: _openReports,
+        onReceivePayment: _openReceivePayment,
+        onOpenSalesmen: _openSalesmen,
       ),
       const CustomersScreen(),
       const PaymentsScreen(),
       const OwnerReportsScreen(),
+      const OwnerRouteManagementScreen(page: OwnerRoutePage.places),
+      const OwnerRouteManagementScreen(page: OwnerRoutePage.salesmen),
+      const OwnerRouteManagementScreen(page: OwnerRoutePage.map),
+      const OwnerNotificationsScreen(),
+      SettingsScreen(role: 'owner', userName: _userName),
     ];
 
     return Theme(
       data: polishedTheme,
-      child: LayoutBuilder(
+      child: RootBackGuard(
+        atHome: () => _selectedIndex == 0 && !_showMobileRoutes,
+        onGoHome: () => setState(() {
+          _selectedIndex = 0;
+          _showMobileRoutes = false;
+        }),
+        child: LayoutBuilder(
         builder: (context, constraints) {
           // Desktop builds should use the desktop navigation even when Windows
           // display scaling makes the logical window width fall below 1100 px.
@@ -268,257 +367,69 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
           // desktop window does not force the wide sidebar layout.
           final isDesktop =
               constraints.maxWidth >= (isNativeDesktop ? 900 : 1100);
+          _desktopLayout = isDesktop;
           if (isDesktop) {
             return Scaffold(
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               body: Row(
                 children: [
-                  _SydexDesktopSidebar(
-                    userName: widget.userName,
-                    selectedIndex: _selectedIndex,
-                    onSelected: (index) =>
-                        setState(() => _selectedIndex = index),
-                    onSettings: _openSettings,
-                    onPlaces: _openPlaces,
-                    onSalesmen: _openSalesmen,
-                    onRouteMap: _openRouteMap,
-                  ),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _selectedIndex.clamp(0, desktopPages.length - 1),
-                      children: desktopPages,
+                  DesktopWorkspaceSidebar(
+                    userName: _userName,
+                    role: 'Owner',
+                    onProfile: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ProfileScreen(
+                          userName: _userName,
+                          role: 'owner',
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          }
-          return Scaffold(
-            body: _showMobileRoutes
-                ? const OwnerRouteManagementScreen(page: OwnerRoutePage.places)
-                : IndexedStack(index: _selectedIndex, children: pages),
-            bottomNavigationBar: MediaQuery.withClampedTextScaling(
-              // Menu labels stay one line; the icons carry the meaning.
-              maxScaleFactor: 1.1,
-              child: NavigationBar(
-                selectedIndex: _showMobileRoutes ? 4 : _selectedIndex,
-                onDestinationSelected: (index) {
-                  setState(() {
-                    _showMobileRoutes = index == 4;
-                    if (index < 4) _selectedIndex = index;
-                  });
-                },
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.dashboard_outlined),
-                    selectedIcon: Icon(Icons.dashboard_rounded),
-                    label: 'Home',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.people_outline_rounded),
-                    selectedIcon: Icon(Icons.people_rounded),
-                    label: 'Customers',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.payments_outlined),
-                    selectedIcon: Icon(Icons.payments_rounded),
-                    label: 'Payments',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.bar_chart_outlined),
-                    selectedIcon: Icon(Icons.bar_chart_rounded),
-                    label: 'Reports',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.route_outlined),
-                    selectedIcon: Icon(Icons.route_rounded),
-                    label: 'Routes',
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-// Responsive desktop navigation, inspired by the supplied Sydex reference.
-class _SydexDesktopSidebar extends StatelessWidget {
-  final String userName;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-  final VoidCallback onSettings;
-  final VoidCallback onPlaces;
-  final VoidCallback onSalesmen;
-  final VoidCallback onRouteMap;
-
-  const _SydexDesktopSidebar({
-    required this.userName,
-    required this.selectedIndex,
-    required this.onSelected,
-    required this.onSettings,
-    required this.onPlaces,
-    required this.onSalesmen,
-    required this.onRouteMap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final sidebarWidth = (screenWidth * 0.16).clamp(212.0, 248.0);
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: sidebarWidth,
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 26),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Color.lerp(colors.primary, Colors.black, .15),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: const Icon(
-                    Icons.account_balance_wallet_rounded,
-                    color: Colors.white,
-                    size: 19,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sydex',
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 17,
-                          letterSpacing: -.4,
-                          height: 1.1,
+                    destinations: [
+                      for (final item in const <(String, IconData)>[
+                        ('Overview', Icons.space_dashboard_outlined),
+                        ('Customers', Icons.people_outline_rounded),
+                        (
+                          'Payments & ledger',
+                          Icons.account_balance_wallet_outlined,
                         ),
-                      ),
-                      Text(
-                        'Business ledger',
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 12,
+                        ('Reports', Icons.bar_chart_rounded),
+                        ('Routes & areas', Icons.route_outlined),
+                        ('Team assignments', Icons.badge_outlined),
+                        ('Visit audit', Icons.map_outlined),
+                        ('Notifications', Icons.notifications_none_rounded),
+                        ('Settings', Icons.settings_outlined),
+                      ].indexed)
+                        WorkspaceDestination(
+                          label: item.$2.$1,
+                          icon: item.$2.$2,
+                          selected: _selectedIndex == item.$1,
+                          secondary: item.$1 == 7 || item.$1 == 8,
+                          onTap: () => setState(() => _selectedIndex = item.$1),
                         ),
-                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 30),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                _item(context, Icons.space_dashboard_outlined, 'Home', 0),
-                _item(context, Icons.people_alt_outlined, 'Customers', 1),
-                _item(context, Icons.payments_outlined, 'Payments', 2),
-                _item(context, Icons.bar_chart_rounded, 'Reports', 3),
-                _groupLabel(context, 'Operations'),
-                _item(
-                  context,
-                  Icons.shopping_bag_outlined,
-                  'Sales',
-                  -1,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const AddPurchaseScreen(),
-                    ),
-                  ),
-                ),
-                _item(
-                  context,
-                  Icons.location_on_outlined,
-                  'Routes & areas',
-                  -1,
-                  onTap: onPlaces,
-                ),
-                _item(
-                  context,
-                  Icons.badge_outlined,
-                  'Marketing executives',
-                  -1,
-                  onTap: onSalesmen,
-                ),
-                _item(
-                  context,
-                  Icons.map_outlined,
-                  'Map view',
-                  -1,
-                  onTap: onRouteMap,
-                ),
-              ],
-            ),
-          ),
-          _item(
-            context,
-            Icons.settings_outlined,
-            'Settings',
-            -1,
-            onTap: onSettings,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: colors.outlineVariant),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: colors.primaryContainer,
-                    child: Text(
-                      userName.isEmpty ? 'O' : userName[0].toUpperCase(),
-                      style: TextStyle(
-                        color: colors.onPrimaryContainer,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          userName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.onSurface,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Owner',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 12,
+                        _desktopToolbar(context),
+                        Expanded(
+                          child: IndexedStack(
+                            index: _selectedIndex.clamp(
+                              0,
+                              desktopPages.length - 1,
+                            ),
+                            children: [
+                              for (var i = 0; i < desktopPages.length; i++)
+                                _visitedDesktopPages.contains(i)
+                                    ? TickerMode(
+                                        enabled: _selectedIndex == i,
+                                        child: WorkspacePageTransition(
+                                          identity: _selectedIndex == i,
+                                          child: desktopPages[i],
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                            ],
                           ),
                         ),
                       ],
@@ -526,75 +437,68 @@ class _SydexDesktopSidebar extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _groupLabel(BuildContext context, String label) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 22, 20, 8),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-      ),
-    ),
-  );
-
-  Widget _item(
-    BuildContext context,
-    IconData icon,
-    String label,
-    int index, {
-    VoidCallback? onTap,
-  }) {
-    final active = selectedIndex == index;
-    final colors = Theme.of(context).colorScheme;
-    final fg = active ? colors.onSurface : colors.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1.5),
-      child: Material(
-        color: active ? colors.surfaceContainerHigh : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap ?? () => onSelected(index.clamp(0, 3)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 42),
-            child: Row(
-              children: [
-                // Brass marker: the one place the accent metal appears in nav.
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 3,
-                  height: active ? 18 : 0,
-                  decoration: BoxDecoration(
-                    color: colors.tertiary,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Icon(icon, size: 19, color: fg),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: fg,
+            );
+          }
+          // Phone layout: each tab draws its own header; the bottom bar
+          // follows the Sydex design (Home, Customers, Payments, Routes, More).
+          final navIndex = _showMobileRoutes
+              ? 3
+              : switch (_selectedIndex) {
+                  1 => 1,
+                  2 => 2,
+                  4 => 4,
+                  _ => 0,
+                };
+          return Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: _showMobileRoutes
+                  ? const OwnerRouteManagementScreen(
+                      page: OwnerRoutePage.places,
+                    )
+                  : IndexedStack(
+                      index: _selectedIndex.clamp(0, pages.length - 1),
+                      children: pages,
                     ),
-                  ),
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: navIndex,
+              onDestinationSelected: (index) {
+                setState(() {
+                  _showMobileRoutes = index == 3;
+                  if (index != 3) _selectedIndex = index;
+                });
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.people_outline_rounded),
+                  selectedIcon: Icon(Icons.people_rounded),
+                  label: 'Customers',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.payments_outlined),
+                  selectedIcon: Icon(Icons.payments_rounded),
+                  label: 'Payments',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.route_outlined),
+                  selectedIcon: Icon(Icons.route_rounded),
+                  label: 'Routes',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.grid_view_outlined),
+                  selectedIcon: Icon(Icons.grid_view_rounded),
+                  label: 'More',
                 ),
               ],
             ),
-          ),
+          );
+        },
         ),
       ),
     );
@@ -692,7 +596,7 @@ class _OwnerHomeContent extends StatelessWidget {
             const Text(
               'Business Overview',
 
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -756,7 +660,7 @@ class _OwnerHomeContent extends StatelessWidget {
 
                               fontSize: 16,
 
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
 
@@ -866,7 +770,7 @@ class _OwnerHomeContent extends StatelessWidget {
 
                               fontSize: 18,
 
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
 
@@ -982,7 +886,7 @@ class _PaymentCustomerPickerState extends State<_PaymentCustomerPicker> {
                       style: TextStyle(
                         fontSize: 20,
 
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
 
                         color: colors.onSurface,
                       ),
@@ -1114,7 +1018,7 @@ class _PaymentCustomerPickerState extends State<_PaymentCustomerPicker> {
 
                                             fontSize: 14,
 
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
 
@@ -1144,14 +1048,14 @@ class _PaymentCustomerPickerState extends State<_PaymentCustomerPicker> {
 
                                     children: [
                                       Text(
-                                        CurrencyFormatter.rupees(balance),
+                                        '₹${balance.toStringAsFixed(2)}',
 
                                         style: TextStyle(
                                           color: colors.primary,
 
                                           fontSize: 13,
 
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
 
@@ -1193,7 +1097,7 @@ class _DashboardSummary extends StatelessWidget {
   const _DashboardSummary();
 
   String _formatCurrency(double amount) {
-    return CurrencyFormatter.rupees(amount);
+    return '₹${amount.toStringAsFixed(2)}';
   }
 
   @override
@@ -1218,29 +1122,10 @@ class _DashboardSummary extends StatelessWidget {
           padding: const EdgeInsets.all(22),
 
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-
-              end: Alignment.bottomRight,
-
-              colors: [
-                colors.primary,
-
-                Color.lerp(colors.primary, Colors.black, 0.38)!,
-              ],
-            ),
+            color: SydexColors.hero(context),
 
             borderRadius: BorderRadius.circular(22),
 
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: 0.18),
-
-                blurRadius: 22,
-
-                offset: const Offset(0, 10),
-              ),
-            ],
           ),
 
           child: Column(
@@ -1315,7 +1200,7 @@ class _DashboardSummary extends StatelessWidget {
 
                   fontSize: 33,
 
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
 
                   letterSpacing: -1,
                 ),
@@ -1461,7 +1346,7 @@ class _PrimaryActionCard extends StatelessWidget {
 
                         fontSize: 14,
 
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
 
@@ -1602,7 +1487,7 @@ class _TodayCard extends StatelessWidget {
   const _TodayCard();
 
   String _formatCurrency(double amount) {
-    return CurrencyFormatter.rupees(amount);
+    return '₹${amount.toStringAsFixed(2)}';
   }
 
   @override
@@ -1690,7 +1575,7 @@ class _TodayCard extends StatelessWidget {
 
                   fontSize: 16,
 
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -1826,7 +1711,7 @@ class _SmallStatCard extends StatelessWidget {
 
                     fontSize: 14,
 
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -1940,7 +1825,7 @@ class _TodayStat extends StatelessWidget {
 
                 fontSize: 13,
 
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -1971,18 +1856,67 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   String _methodFilter = 'all';
   DateTime? _selectedDate;
   DateTimeRange? _selectedDateRange;
-  final Set<String> _hiddenPaymentIds = <String>{};
   List<Map<String, dynamic>> _refusedPayments = const [];
-
-  static const _hiddenPaymentsKey = 'owner_hidden_payment_ids';
+  List<Map<String, dynamic>> _returns = const [];
 
   @override
   void initState() {
     super.initState();
     _searchController.addListener(_onSearchChanged);
     CustomerService.dataVersion.addListener(_onCustomersChanged);
-    _loadHiddenPayments();
+    TransactionService.dataVersion.addListener(_loadOtherEntries);
+    _loadOtherEntries();
+  }
+
+  /// Refusals and returns are not payments, so they are loaded separately.
+  void _loadOtherEntries() {
     _loadRefusedPayments();
+    _loadReturns();
+  }
+
+  Future<void> _loadReturns() async {
+    try {
+      final rows = await SupabasePagination.loadAll(
+        (from, to) => Supabase.instance.client
+            .from('ledger_entries')
+            .select(
+              'id, customer_id, user_id, amount, transaction_date, created_at, notes',
+            )
+            .inFilter('entry_type', ['return', 'sales_return'])
+            .order('id')
+            .range(from, to),
+      );
+      final people = await _loadPeople(rows.map((row) => row['user_id']));
+      if (!mounted) return;
+      setState(() {
+        _returns = [
+          for (final row in rows)
+            {...row, 'person': people[row['user_id']?.toString()]},
+        ];
+      });
+    } catch (error) {
+      debugPrint('Could not load sales returns: $error');
+    }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _loadPeople(
+    Iterable<Object?> ids,
+  ) async {
+    final userIds = ids.nonNulls.map((id) => id.toString()).toSet().toList();
+    if (userIds.isEmpty) return const {};
+    try {
+      return {
+        for (final person
+            in await Supabase.instance.client
+                .from('profiles')
+                .select('id, name, role')
+                .inFilter('id', userIds))
+          person['id'].toString(): person,
+      };
+    } catch (error) {
+      debugPrint('Could not load who made ledger entries: $error');
+      return const {};
+    }
   }
 
   Future<void> _loadRefusedPayments() async {
@@ -1994,58 +1928,100 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           )
           .eq('status', 'rejected')
           .order('status_date', ascending: false);
-      if (mounted)
-        setState(
-          () => _refusedPayments = List<Map<String, dynamic>>.from(rows),
-        );
+      final refused = List<Map<String, dynamic>>.from(rows);
+      final people = await _loadPeople(
+        refused.map((row) => row['entered_by']),
+      );
+      if (mounted) {
+        setState(() {
+          _refusedPayments = [
+            for (final row in refused)
+              {...row, 'person': people[row['entered_by']?.toString()]},
+          ];
+        });
+      }
     } catch (error) {
       debugPrint('Could not load refused payment history: $error');
     }
   }
 
+  bool _matchesDay(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (_dateFilter) {
+      case 'today':
+        if (day != today) return false;
+      case 'week':
+        final start = today.subtract(Duration(days: today.weekday - 1));
+        if (day.isBefore(start) || day.isAfter(today)) return false;
+      case 'month':
+        if (day.year != today.year || day.month != today.month) return false;
+      case 'date':
+        final range = _selectedDateRange;
+        if (range != null) {
+          final start = DateTime(
+            range.start.year,
+            range.start.month,
+            range.start.day,
+          );
+          final end = DateTime(
+            range.end.year,
+            range.end.month,
+            range.end.day,
+          );
+          if (day.isBefore(start) || day.isAfter(end)) return false;
+        } else if (_selectedDate != null &&
+            day !=
+                DateTime(
+                  _selectedDate!.year,
+                  _selectedDate!.month,
+                  _selectedDate!.day,
+                )) {
+          return false;
+        }
+    }
+    return true;
+  }
+
+  List<Map<String, dynamic>> _filteredReturns() {
+    if (_methodFilter != 'all' && _methodFilter != 'return') return const [];
+    if (_methodFilter == 'all' &&
+        !OwnerDisplaySettings.show(OwnerDisplaySettings.returns)) {
+      return const [];
+    }
+    return _returns.where((row) {
+      final date = _returnDate(row);
+      if (date == null || !_matchesDay(date)) return false;
+      return _searchQuery.isEmpty ||
+          _customerName(row).toLowerCase().contains(_searchQuery) ||
+          'sales return'.contains(_searchQuery) ||
+          (row['notes']?.toString() ?? '').toLowerCase().contains(_searchQuery);
+    }).toList();
+  }
+
+  DateTime? _returnDate(Map<String, dynamic> row) =>
+      DateTime.tryParse(row['transaction_date']?.toString() ?? '')?.toLocal();
+
+  String _customerName(Map<String, dynamic> row) =>
+      CustomerService.getCustomerById(
+        row['customer_id']?.toString() ?? '',
+      )?.businessName ??
+      'Customer';
+
   List<Map<String, dynamic>> _filteredRefusedPayments() {
     if (_methodFilter != 'all' && _methodFilter != 'refused') return const [];
+    if (_methodFilter == 'all' &&
+        !OwnerDisplaySettings.show(OwnerDisplaySettings.refused)) {
+      return const [];
+    }
     final query = _searchQuery;
     return _refusedPayments.where((row) {
       final date = DateTime.tryParse(
         row['created_at']?.toString() ?? '${row['status_date']}T00:00:00',
-      );
+      )?.toLocal();
       if (date == null) return false;
-      final day = DateTime(date.year, date.month, date.day);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      switch (_dateFilter) {
-        case 'today':
-          if (day != today) return false;
-        case 'week':
-          final start = today.subtract(Duration(days: today.weekday - 1));
-          if (day.isBefore(start) || day.isAfter(today)) return false;
-        case 'month':
-          if (day.year != today.year || day.month != today.month) return false;
-        case 'date':
-          final range = _selectedDateRange;
-          if (range != null) {
-            final start = DateTime(
-              range.start.year,
-              range.start.month,
-              range.start.day,
-            );
-            final end = DateTime(
-              range.end.year,
-              range.end.month,
-              range.end.day,
-            );
-            if (day.isBefore(start) || day.isAfter(end)) return false;
-          } else if (_selectedDate != null &&
-              day !=
-                  DateTime(
-                    _selectedDate!.year,
-                    _selectedDate!.month,
-                    _selectedDate!.day,
-                  )) {
-            return false;
-          }
-      }
+      if (!_matchesDay(date)) return false;
       final customer = row['customers'];
       final name = customer is Map
           ? customer['business_name']?.toString() ?? ''
@@ -2057,87 +2033,309 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     }).toList();
   }
 
-  Widget _buildRefusedPaymentCard(
-    Map<String, dynamic> row,
+  /// Splits "Marketing Executive • Arun" into the person and their role.
+  static ({String name, String? role}) _person(String receivedBy) {
+    final at = receivedBy.indexOf(' • ');
+    return at < 0
+        ? (name: receivedBy, role: null)
+        : (name: receivedBy.substring(at + 3), role: receivedBy.substring(0, at));
+  }
+
+  ({String name, String? role}) _enteredByPerson(Map<String, dynamic> row) {
+    final person = row['person'];
+    final name = person is Map ? person['name']?.toString().trim() ?? '' : '';
+    final role = person is Map && person['role'] == 'owner'
+        ? 'Owner'
+        : 'Marketing Executive';
+    return name.isEmpty ? (name: role, role: null) : (name: name, role: role);
+  }
+
+  bool get _showEnteredBy =>
+      OwnerDisplaySettings.show(OwnerDisplaySettings.enteredBy);
+  bool get _showRole =>
+      OwnerDisplaySettings.show(OwnerDisplaySettings.enteredByRole);
+  bool get _showNotes => OwnerDisplaySettings.show(OwnerDisplaySettings.notes);
+  bool get _showBalance =>
+      OwnerDisplaySettings.show(OwnerDisplaySettings.ledgerBalance);
+
+  Widget _enteredByCell(
+    ({String name, String? role}) person,
     ColorScheme colors,
-  ) {
-    final customer = row['customers'];
-    final name = customer is Map
-        ? customer['business_name']?.toString() ?? 'Customer'
-        : 'Customer';
-    final date = row['status_date']?.toString() ?? '';
-    return Container(
-      margin: const EdgeInsets.only(top: 1),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: colors.errorContainer,
-        border: Border(bottom: BorderSide(color: colors.surface)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(Icons.block_outlined, color: colors.error, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.error,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Refused • $date • ${row['note'] ?? 'Customer refused payment'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.onErrorContainer),
-                ),
-              ],
+  ) => Padding(
+    padding: const EdgeInsets.only(right: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(person.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        if (_showRole && person.role != null)
+          Text(
+            person.role!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+          ),
+      ],
+    ),
+  );
+
+  /// One table row, shared by payments and refusals so every column lines up.
+  Widget _ledgerRow({
+    required ColorScheme colors,
+    required String date,
+    required String customer,
+    required ({String name, String? role}) enteredBy,
+    required Widget method,
+    required String notes,
+    required Widget amount,
+    required Widget balance,
+    required Widget actions,
+    Color? background,
+  }) => Container(
+    color: background,
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+    child: Row(
+      children: [
+        SizedBox(width: 96, child: Text(date, maxLines: 1)),
+        Expanded(
+          flex: 3,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text(
+              customer,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            'Refused',
-            style: TextStyle(color: colors.error, fontWeight: FontWeight.w800),
+        ),
+        if (_showEnteredBy)
+          Expanded(flex: 2, child: _enteredByCell(enteredBy, colors)),
+        SizedBox(width: 150, child: method),
+        if (_showNotes)
+          Expanded(
+            flex: 2,
+            child: Text(
+              notes.trim().isEmpty ? '—' : notes,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.onSurfaceVariant),
+            ),
           ),
-        ],
-      ),
+        SizedBox(width: 128, child: amount),
+        if (_showBalance) SizedBox(width: 136, child: balance),
+        const SizedBox(width: 4),
+        SizedBox(width: 80, child: actions),
+      ],
+    ),
+  );
+
+  String _refusedName(Map<String, dynamic> row) {
+    final customer = row['customers'];
+    final name = customer is Map
+        ? customer['business_name']?.toString().trim() ?? ''
+        : '';
+    return name.isEmpty ? 'Customer' : name;
+  }
+
+  String _refusedDate(Map<String, dynamic> row) {
+    final raw = row['status_date']?.toString() ?? '';
+    final parsed = DateTime.tryParse(raw);
+    return parsed == null ? raw : _formatDate(parsed);
+  }
+
+  double _balanceOf(String customerId) =>
+      TransactionService.getCustomerBalance(customerId);
+
+  /// What the customer owes now, whatever the entry on that row was.
+  Widget _balanceCell(String customerId, ColorScheme colors) {
+    final balance = _balanceOf(customerId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _money(balance.abs()),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: colors.onSurface,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (balance < 0)
+          Text(
+            'Advance',
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 11.5),
+          ),
+      ],
     );
   }
 
-  Future<void> _loadHiddenPayments() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _hiddenPaymentIds
-        ..clear()
-        ..addAll(prefs.getStringList(_hiddenPaymentsKey) ?? const []);
-    });
+  String _balanceLine(String customerId) {
+    final balance = _balanceOf(customerId);
+    return balance < 0
+        ? 'Advance ${_money(balance.abs())}'
+        : 'Pending balance ${_money(balance)}';
   }
 
+  Widget _desktopRefusedRow(Map<String, dynamic> row, ColorScheme colors) =>
+      _ledgerRow(
+        colors: colors,
+        background: SydexColors.refusedTint(context),
+        date: _refusedDate(row),
+        customer: _refusedName(row),
+        enteredBy: _enteredByPerson(row),
+        method: Text(
+          'Refused',
+          style: TextStyle(
+            color: SydexColors.refused(context),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        notes: row['note']?.toString() ?? '',
+        amount: const Text('—', textAlign: TextAlign.right),
+        balance: _balanceCell(row['customer_id']?.toString() ?? '', colors),
+        actions: const SizedBox.shrink(),
+      );
+
+  Widget _desktopReturnRow(Map<String, dynamic> row, ColorScheme colors) =>
+      _ledgerRow(
+        colors: colors,
+        date: _formatDate(_returnDate(row)!),
+        customer: _customerName(row),
+        enteredBy: _enteredByPerson(row),
+        method: const Text(
+          'Sales return',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        notes: row['notes']?.toString() ?? '',
+        amount: Text(
+          _money((row['amount'] as num?)?.toDouble() ?? 0),
+          textAlign: TextAlign.right,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        balance: _balanceCell(row['customer_id']?.toString() ?? '', colors),
+        actions: const SizedBox.shrink(),
+      );
+
+  Widget _returnTile(Map<String, dynamic> row, ColorScheme colors) => _otherTile(
+    colors: colors,
+    customer: _customerName(row),
+    customerId: row['customer_id']?.toString() ?? '',
+    amount: _money((row['amount'] as num?)?.toDouble() ?? 0),
+    date: _formatDate(_returnDate(row)!),
+    person: _enteredByPerson(row),
+    badge: const SydexBadge('Sales return'),
+    note: row['notes']?.toString().trim() ?? '',
+  );
+
+  Widget _refusedTile(Map<String, dynamic> row, ColorScheme colors) =>
+      _otherTile(
+        colors: colors,
+        background: SydexColors.refusedTint(context),
+        customer: _refusedName(row),
+        customerId: row['customer_id']?.toString() ?? '',
+        date: _refusedDate(row),
+        person: _enteredByPerson(row),
+        badge: const SydexBadge('Refused', tone: SydexTone.negative),
+        note: row['note']?.toString().trim() ?? '',
+      );
+
+  /// A refusal or a return on a phone, laid out like a payment.
+  Widget _otherTile({
+    required ColorScheme colors,
+    required String customer,
+    required String customerId,
+    required String date,
+    required ({String name, String? role}) person,
+    required Widget badge,
+    required String note,
+    String? amount,
+    Color? background,
+  }) => Container(
+    width: double.infinity,
+    color: background,
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                customer,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            if (amount != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                amount,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        _TileDetails(
+          date: date,
+          person: _showEnteredBy ? person : null,
+          showRole: _showRole,
+          balance: _showBalance ? _balanceLine(customerId) : null,
+        ),
+        const SizedBox(height: 8),
+        badge,
+        if (_showNotes && note.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            note,
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+          ),
+        ],
+      ],
+    ),
+  );
+
   Future<void> _hidePayment(PaymentTransaction payment) async {
-    setState(() => _hiddenPaymentIds.add(payment.id));
     try {
-      await Supabase.instance.client
-          .from('payments')
-          .update({'hidden_from_ledger': true})
-          .eq('id', payment.id);
+      await Supabase.instance.client.rpc(
+        'set_payment_hidden_from_ledger',
+        params: {'p_payment_id': payment.id, 'p_hidden': true},
+      );
     } catch (error) {
       debugPrint('Could not sync hidden payment visibility: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not hide payment: $error')),
+        );
+      }
+      return;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_hiddenPaymentsKey, _hiddenPaymentIds.toList());
+    await TransactionService.loadTransactions();
   }
 
   @override
   void dispose() {
     CustomerService.dataVersion.removeListener(_onCustomersChanged);
+    TransactionService.dataVersion.removeListener(_loadOtherEntries);
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     _ledgerHorizontalController.dispose();
@@ -2214,7 +2412,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 
   List<PaymentTransaction> _filteredPayments() {
     final payments = TransactionService.transactions.where((payment) {
-      if (_hiddenPaymentIds.contains(payment.id)) return false;
+      if (payment.isHiddenFromLedger) return false;
       if (!_matchesDate(payment)) return false;
       if (_methodFilter != 'all') {
         final method = payment.paymentMethod.trim().toLowerCase().replaceAll(
@@ -2264,156 +2462,24 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   }
 
   Future<void> _editPayment(PaymentTransaction payment) async {
-    final amountController = TextEditingController(
-      text: payment.amount.toStringAsFixed(2),
+    final result = await showEditPaymentDialog(
+      context,
+      amount: payment.amount,
+      discount: payment.discount,
+      notes: payment.notes,
+      method: payment.paymentMethod,
+      methodNote: payment.paymentMethodNote,
+      transactionDate: payment.transactionDate,
     );
-    final discountController = TextEditingController(
-      text: payment.discount.toStringAsFixed(2),
-    );
-    final notesController = TextEditingController(text: payment.notes);
-    final methodNoteController = TextEditingController(
-      text: payment.paymentMethodNote,
-    );
-    var method = payment.paymentMethod.trim().toLowerCase();
-    const methods = ['cash', 'cheque', 'neft', 'gpay'];
-    if (!methods.contains(method)) method = 'cash';
-    var paymentDate = payment.transactionDate.toLocal();
-    final formKey = GlobalKey<FormState>();
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: EntryDialogTitle(
-            title: 'Edit received payment',
-            date: paymentDate,
-            helpText: 'Select payment date',
-            allowFuture: true,
-            onChanged: (picked) => setDialogState(() {
-              paymentDate = DateTime(
-                picked.year,
-                picked.month,
-                picked.day,
-                paymentDate.hour,
-                paymentDate.minute,
-                paymentDate.second,
-              );
-            }),
-          ),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Settlement amount (₹)',
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        return n == null || n <= 0
-                            ? 'Enter an amount greater than zero'
-                            : null;
-                      },
-                    ),
-                    TextFormField(
-                      controller: discountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Discount (₹)',
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        final a =
-                            double.tryParse(amountController.text.trim()) ?? 0;
-                        return n == null || n < 0 || n >= a
-                            ? 'Discount must be less than amount'
-                            : null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: method,
-                      decoration: const InputDecoration(
-                        labelText: 'Payment method',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                        DropdownMenuItem(
-                          value: 'cheque',
-                          child: Text('Cheque'),
-                        ),
-                        DropdownMenuItem(value: 'neft', child: Text('NEFT')),
-                        DropdownMenuItem(
-                          value: 'gpay',
-                          child: Text('GPay / Online'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) setDialogState(() => method = value);
-                      },
-                    ),
-                    TextFormField(
-                      controller: methodNoteController,
-                      decoration: const InputDecoration(
-                        labelText: 'Payment method note',
-                      ),
-                    ),
-                    TextFormField(
-                      controller: notesController,
-                      decoration: const InputDecoration(labelText: 'Notes'),
-                      maxLines: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(dialogContext, {
-                  'amount': double.parse(amountController.text.trim()),
-                  'discount': double.parse(discountController.text.trim()),
-                  'notes': notesController.text,
-                  'method': method,
-                  'methodNote': methodNoteController.text,
-                  'transactionDate': paymentDate,
-                });
-              },
-              child: const Text('Save changes'),
-            ),
-          ],
-        ),
-      ),
-    );
-    amountController.dispose();
-    discountController.dispose();
-    notesController.dispose();
-    methodNoteController.dispose();
     if (result == null || !mounted) return;
     final success = await TransactionService.updatePayment(
       paymentId: payment.id,
-      amount: result['amount'] as double,
-      discount: result['discount'] as double,
-      notes: result['notes'] as String,
-      paymentMethod: result['method'] as String,
-      paymentMethodNote: result['methodNote'] as String,
-      transactionDate: result['transactionDate'] as DateTime,
+      amount: result.amount,
+      discount: result.discount,
+      notes: result.notes,
+      paymentMethod: result.method,
+      paymentMethodNote: result.methodNote,
+      transactionDate: result.transactionDate,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2481,112 +2547,75 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   Widget _desktopLedgerHeader(ColorScheme colors) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      color: colors.surfaceContainerLow,
-      child: DefaultTextStyle.merge(
-        style: TextStyle(
-          color: colors.onSurfaceVariant,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-        ),
-        child: const Row(
-          children: [
-            SizedBox(width: 106, child: Text('Date')),
-            Expanded(flex: 3, child: Text('Customer')),
-            Expanded(flex: 2, child: Text('Entered by')),
-            SizedBox(width: 100, child: Text('Method')),
-            Expanded(flex: 2, child: Text('Notes')),
-            SizedBox(
-              width: 128,
-              child: Text('Amount', textAlign: TextAlign.right),
+      color: colors.surfaceContainerHigh,
+      child: Row(
+        children: [
+          const SizedBox(width: 96, child: Text('DATE')),
+          const Expanded(flex: 3, child: Text('CUSTOMER')),
+          if (_showEnteredBy)
+            const Expanded(flex: 2, child: Text('ENTERED BY')),
+          const SizedBox(width: 150, child: Text('METHOD')),
+          if (_showNotes) const Expanded(flex: 2, child: Text('NOTES')),
+          const SizedBox(
+            width: 128,
+            child: Text('AMOUNT', textAlign: TextAlign.right),
+          ),
+          if (_showBalance)
+            const SizedBox(
+              width: 136,
+              child: Text('PENDING BALANCE', textAlign: TextAlign.right),
             ),
-            SizedBox(
-              width: 140,
-              child: Text('Remaining balance', textAlign: TextAlign.right),
-            ),
-            SizedBox(
-              width: 76,
-              child: Text('Actions', textAlign: TextAlign.right),
-            ),
-          ],
-        ),
+          const SizedBox(
+            width: 84,
+            child: Text('ACTIONS', textAlign: TextAlign.right),
+          ),
+        ],
       ),
     );
   }
 
   Widget _desktopLedgerRow(PaymentTransaction payment, ColorScheme colors) {
-    final method =
-        PaymentMethodBreakdown.display(payment.paymentMethodNote) ??
-        (payment.paymentMethod.trim().isEmpty ? '—' : payment.paymentMethod);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 106,
-            child: Text(
-              _formatDate(payment.transactionDate.toLocal()),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    final splitLines = PaymentMethodBreakdown.lines(payment.paymentMethodNote);
+    final method = payment.paymentMethod.trim().isEmpty
+        ? '—'
+        : PaymentMethodBreakdown.methodLabel(payment.paymentMethod);
+    return _ledgerRow(
+      colors: colors,
+      date: _formatDate(payment.transactionDate.toLocal()),
+      customer: payment.customerName,
+      enteredBy: _person(payment.receivedBy),
+      method: splitLines.isEmpty
+          ? Text(method, maxLines: 1, overflow: TextOverflow.ellipsis)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in splitLines)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      line,
+                      maxLines: 1,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
             ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              payment.customerName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              payment.receivedBy,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          SizedBox(
-            width: 100,
-            child: Text(method, maxLines: 2, overflow: TextOverflow.ellipsis),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              payment.notes.trim().isEmpty ? '—' : payment.notes,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: colors.onSurfaceVariant),
-            ),
-          ),
-          SizedBox(
-            width: 128,
-            child: Text(
-              _money(_amountForCurrentMethod(payment)),
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: colors.primary,
-              ),
-            ),
-          ),
-          SizedBox(
-            width: 140,
-            child: Text(
-              // The customer's balance right after this payment.
-              CurrencyFormatter.balanceAfter(payment.remainingBalance),
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          SizedBox(
-            width: 76,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+      notes: payment.notes,
+      amount: Text(
+        _money(_amountForCurrentMethod(payment)),
+        textAlign: TextAlign.right,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: colors.onSurface,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      balance: _balanceCell(payment.customerId, colors),
+      actions: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 IconButton(
                   tooltip: 'Edit payment',
@@ -2616,65 +2645,84 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDesktop = MediaQuery.sizeOf(context).width >= 900;
 
+    const dateOptions = <String, String>{
+      'All dates': 'all',
+      'Today': 'today',
+      'This week': 'week',
+      'This month': 'month',
+      'Date range…': 'date',
+    };
+    const methodOptions = <String, String>{
+      'All methods': 'all',
+      'Cash': 'cash',
+      'Cheque': 'cheque',
+      'NEFT': 'neft',
+      'GPay': 'gpay',
+      'Online': 'online',
+      'Refused': 'refused',
+      'Sales return': 'return',
+    };
+    String labelFor(Map<String, String> options, String value) =>
+        options.entries
+            .firstWhere(
+              (entry) => entry.value == value,
+              orElse: () => options.entries.first,
+            )
+            .key;
+
     return Scaffold(
       backgroundColor: colors.surfaceContainerLowest,
-      appBar: AppBar(
-        title: const Text(
-          'Payment Ledger',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        backgroundColor: colors.surfaceContainerLowest,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        actions: [
-          IconButton(
-            tooltip: 'Refresh ledger',
-            onPressed: TransactionService.loadTransactions,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: ValueListenableBuilder<int>(
-        valueListenable: TransactionService.dataVersion,
-        builder: (context, version, child) {
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          TransactionService.dataVersion,
+          OwnerDisplaySettings.values,
+        ]),
+        builder: (context, child) {
           final payments = _filteredPayments();
-          final refusedPayments = _filteredRefusedPayments();
           final timeline =
               <
                   ({
                     DateTime at,
                     PaymentTransaction? payment,
-                    Map<String, dynamic>? refused,
+                    Widget Function()? row,
+                    Widget Function()? tile,
                   })
                 >[
-                  ...payments.map(
-                    (payment) => (
-                      at: payment.transactionDate,
+                  for (final payment in payments)
+                    (
+                      at: payment.transactionDate.toLocal(),
                       payment: payment,
-                      refused: null,
+                      row: null,
+                      tile: null,
                     ),
-                  ),
-                  ...refusedPayments.map((row) {
-                    final parsed =
-                        DateTime.tryParse(
-                          row['created_at']?.toString() ??
-                              '${row['status_date']}T00:00:00',
-                        ) ??
-                        DateTime.fromMillisecondsSinceEpoch(0);
-                    return (at: parsed, payment: null, refused: row);
-                  }),
+                  for (final entry in _filteredRefusedPayments())
+                    (
+                      at:
+                          DateTime.tryParse(
+                            entry['created_at']?.toString() ??
+                                '${entry['status_date']}T00:00:00',
+                          )?.toLocal() ??
+                          DateTime.fromMillisecondsSinceEpoch(0),
+                      payment: null,
+                      row: () => _desktopRefusedRow(entry, colors),
+                      tile: () => _refusedTile(entry, colors),
+                    ),
+                  for (final entry in _filteredReturns())
+                    (
+                      at: _returnDate(entry)!,
+                      payment: null,
+                      row: () => _desktopReturnRow(entry, colors),
+                      tile: () => _returnTile(entry, colors),
+                    ),
                 ]
                 ..sort((a, b) => b.at.compareTo(a.at));
           final total = payments.fold<double>(
@@ -2698,187 +2746,108 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             color: colors.primary,
             backgroundColor: colors.surface,
             onRefresh: TransactionService.loadTransactions,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.all(isDesktop ? 24 : 14),
+            child: SydexPageList(
+              maxWidth: 1320,
+              top: isDesktop ? 24 : 16,
               children: [
-                Text(
-                  'A chronological record of customer payments. '
-                  'Scroll the table sideways to see all columns.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(
-                      width: isDesktop ? 330 : double.infinity,
-                      child: TextField(
-                        controller: _searchController,
-                        decoration: InputDecoration(
-                          labelText: 'Search ledger',
-                          hintText: 'Customer, method, or note',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchQuery.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: _searchController.clear,
-                                  icon: const Icon(Icons.clear_rounded),
-                                ),
-                          filled: true,
-                          fillColor: colors.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
+                SydexScreenHeader(
+                  eyebrow: 'Chronological record',
+                  title: 'Payments',
+                  actions: [
+                    SydexIconButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'Refresh ledger',
+                      onPressed: TransactionService.loadTransactions,
                     ),
-                    SizedBox(
-                      width: isDesktop ? 190 : 155,
-                      child: DropdownButtonFormField<String>(
-                        value: _dateFilter,
-                        decoration: InputDecoration(
-                          labelText: 'Date range',
-                          filled: true,
-                          fillColor: colors.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'all',
-                            child: Text('All dates'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'today',
-                            child: Text('Today'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'week',
-                            child: Text('This week'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'month',
-                            child: Text('This month'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'date',
-                            child: Text('Choose date range…'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value == null) return;
-                          if (value == 'date') {
-                            _chooseDate();
-                          } else {
-                            setState(() {
-                              _dateFilter = value;
-                              _selectedDateRange = null;
-                              _selectedDate = null;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                    SizedBox(
-                      width: isDesktop ? 180 : 155,
-                      child: DropdownButtonFormField<String>(
-                        value: _methodFilter,
-                        decoration: InputDecoration(
-                          labelText: 'Payment method',
-                          filled: true,
-                          fillColor: colors.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'all',
-                            child: Text('All methods'),
-                          ),
-                          DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                          DropdownMenuItem(
-                            value: 'cheque',
-                            child: Text('Cheque'),
-                          ),
-                          DropdownMenuItem(value: 'neft', child: Text('NEFT')),
-                          DropdownMenuItem(value: 'gpay', child: Text('GPay')),
-                          DropdownMenuItem(
-                            value: 'online',
-                            child: Text('Online'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'refused',
-                            child: Text('Refused'),
-                          ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _methodFilter = value ?? 'all'),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() {
-                          _dateFilter = 'all';
-                          _methodFilter = 'all';
-                          _selectedDate = null;
-                          _selectedDateRange = null;
-                        });
-                      },
-                      icon: const Icon(Icons.filter_alt_off_rounded),
-                      label: const Text('Reset'),
-                    ),
-                    if (_dateFilter == 'date' && _selectedDateRange != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          'Dates: ${_formatDate(_selectedDateRange!.start)} – ${_formatDate(_selectedDateRange!.end)}',
-                          style: TextStyle(color: colors.onSurfaceVariant),
-                        ),
-                      ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 620;
-                    final statChildren = [
-                      _LedgerSummaryItem(
-                        label: 'Payments shown',
-                        value: '${timeline.length}',
-                        icon: Icons.receipt_long_rounded,
-                        colors: colors,
-                      ),
-                      _LedgerSummaryItem(
+                const SizedBox(height: 16),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isDesktop ? 420 : double.infinity,
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: 'Customer, method, or note',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: _searchController.clear,
+                              icon: const Icon(Icons.clear_rounded),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SydexChoiceChips(
+                  options: dateOptions.keys.toList(),
+                  selected: labelFor(dateOptions, _dateFilter),
+                  onSelected: (label) {
+                    final value = dateOptions[label]!;
+                    if (value == 'date') {
+                      _chooseDate();
+                    } else {
+                      setState(() {
+                        _dateFilter = value;
+                        _selectedDateRange = null;
+                        _selectedDate = null;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                SydexChoiceChips(
+                  options: methodOptions.keys.toList(),
+                  selected: labelFor(methodOptions, _methodFilter),
+                  onSelected: (label) =>
+                      setState(() => _methodFilter = methodOptions[label]!),
+                ),
+                if (_dateFilter == 'date' && _selectedDateRange != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Dates: ${_formatDate(_selectedDateRange!.start)} – ${_formatDate(_selectedDateRange!.end)}',
+                            style: TextStyle(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _dateFilter = 'all';
+                              _methodFilter = 'all';
+                              _selectedDate = null;
+                              _selectedDateRange = null;
+                            });
+                          },
+                          child: const Text('Reset'),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SydexStatTile(
                         label: 'Total received',
                         value: _money(total),
-                        icon: Icons.south_west_rounded,
-                        colors: colors,
                       ),
-                    ];
-                    return compact
-                        ? Column(
-                            children: [
-                              statChildren[0],
-                              const SizedBox(height: 10),
-                              statChildren[1],
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              Expanded(child: statChildren[0]),
-                              const SizedBox(width: 12),
-                              Expanded(child: statChildren[1]),
-                            ],
-                          );
-                  },
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SydexStatTile(
+                        label: 'Entries shown',
+                        value: '${timeline.length}',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 18),
                 if (TransactionService.isLoading &&
@@ -2921,46 +2890,85 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       ],
                     ),
                   )
-                else if (isDesktop)
-                  Card(
-                    color: colors.surface,
-                    clipBehavior: Clip.antiAlias,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: Column(
-                      children: [
-                        _desktopLedgerHeader(colors),
-                        ...timeline.map(
-                          (entry) => entry.payment != null
-                              ? _desktopLedgerRow(entry.payment!, colors)
-                              : _buildRefusedPaymentCard(
-                                  entry.refused!,
-                                  colors,
-                                ),
-                        ),
-                      ],
-                    ),
-                  )
                 else
-                  ...timeline.map(
-                    (entry) => entry.payment != null
-                        ? _PaymentTile(
-                            payment: entry.payment!,
-                            date: _formatDate(
-                              entry.payment!.transactionDate.toLocal(),
+                  LayoutBuilder(
+                    // The table needs room for every column. Narrower windows
+                    // get the same list as phones instead of cut-off names.
+                    builder: (context, constraints) =>
+                        constraints.maxWidth >= 1040
+                        ? SydexCard(
+                            padding: EdgeInsets.zero,
+                            child: Column(
+                              children: [
+                                _desktopLedgerHeader(colors),
+                                for (final (i, entry) in timeline.indexed) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      color: colors.outlineVariant,
+                                    ),
+                                  entry.payment != null
+                                      ? _desktopLedgerRow(
+                                          entry.payment!,
+                                          colors,
+                                        )
+                                      : entry.row!(),
+                                ],
+                              ],
                             ),
-                            displayedReceived: _amountForCurrentMethod(
-                              entry.payment!,
-                            ),
-                            selectedMethod: _methodFilter,
-                            colors: colors,
-                            onEdit: () => _editPayment(entry.payment!),
-                            onHide: () => _hidePayment(entry.payment!),
-                            onDelete: () => _deletePayment(entry.payment!),
                           )
-                        : _buildRefusedPaymentCard(entry.refused!, colors),
+                        : SydexCard(
+                            padding: EdgeInsets.zero,
+                            child: Column(
+                              children: [
+                                for (final (i, entry) in timeline.indexed) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      color: colors.outlineVariant,
+                                    ),
+                                  entry.payment != null
+                                      ? Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 16,
+                                            right: 4,
+                                          ),
+                                          child: _PaymentTile(
+                                            payment: entry.payment!,
+                                            date: _formatDate(
+                                              entry.payment!.transactionDate
+                                                  .toLocal(),
+                                            ),
+                                            person: _showEnteredBy
+                                                ? _person(
+                                                    entry.payment!.receivedBy,
+                                                  )
+                                                : null,
+                                            showRole: _showRole,
+                                            balance: _showBalance
+                                                ? _balanceLine(
+                                                    entry.payment!.customerId,
+                                                  )
+                                                : null,
+                                            displayedReceived:
+                                                _amountForCurrentMethod(
+                                                  entry.payment!,
+                                                ),
+                                            selectedMethod: _methodFilter,
+                                            colors: colors,
+                                            onEdit: () =>
+                                                _editPayment(entry.payment!),
+                                            onHide: () =>
+                                                _hidePayment(entry.payment!),
+                                            onDelete: () =>
+                                                _deletePayment(entry.payment!),
+                                          ),
+                                        )
+                                      : entry.tile!(),
+                                ],
+                              ],
+                            ),
+                          ),
                   ),
               ],
             ),
@@ -3022,7 +3030,7 @@ class _LedgerSummaryItem extends StatelessWidget {
                   style: TextStyle(
                     color: colors.onSurface,
                     fontSize: 19,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -3040,10 +3048,61 @@ class _LedgerSummaryItem extends StatelessWidget {
 
 // ============================================================
 
+/// Date and who entered it, each on its own line so names are never cut off.
+class _TileDetails extends StatelessWidget {
+  const _TileDetails({
+    required this.date,
+    required this.person,
+    required this.showRole,
+    required this.balance,
+  });
+
+  final String date;
+  final ({String name, String? role})? person;
+  final bool showRole;
+  final String? balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      fontSize: 12,
+      height: 1.4,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(date, style: style),
+        if (person != null)
+          Text(
+            showRole && person!.role != null
+                ? '${person!.name} · ${person!.role}'
+                : person!.name,
+            style: style,
+          ),
+        if (balance != null)
+          Text(
+            balance!,
+            style: style.copyWith(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _PaymentTile extends StatelessWidget {
   final PaymentTransaction payment;
 
   final String date;
+
+  final ({String name, String? role})? person;
+
+  final bool showRole;
+
+  final String? balance;
 
   final double displayedReceived;
 
@@ -3060,6 +3119,12 @@ class _PaymentTile extends StatelessWidget {
 
     required this.date,
 
+    required this.person,
+
+    required this.showRole,
+
+    required this.balance,
+
     required this.displayedReceived,
 
     required this.selectedMethod,
@@ -3073,205 +3138,158 @@ class _PaymentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final splitLines = PaymentMethodBreakdown.parseOrdered(
+      payment.paymentMethodNote,
+    );
+    String money(double value) => CurrencyFormatter.rupees(value);
     return GestureDetector(
       onLongPress: onHide,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-
-        padding: const EdgeInsets.all(15),
-
-        decoration: BoxDecoration(
-          color: colors.surface,
-
-          borderRadius: BorderRadius.circular(17),
-
-          border: Border.all(color: colors.outlineVariant),
-        ),
-
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-
           children: [
-            Container(
-              width: 42,
-
-              height: 42,
-
-              decoration: BoxDecoration(
-                color: colors.primaryContainer,
-
-                borderRadius: BorderRadius.circular(12),
-              ),
-
-              child: Icon(
-                Icons.payments_outlined,
-
-                color: colors.onPrimaryContainer,
-
-                size: 20,
-              ),
-            ),
-
-            const SizedBox(width: 12),
-
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-
                 children: [
-                  Text(
-                    payment.customerName,
-
-                    maxLines: 1,
-
-                    overflow: TextOverflow.ellipsis,
-
-                    style: TextStyle(
-                      color: colors.onSurface,
-
-                      fontSize: 14,
-
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          payment.customerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.onSurface,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        money(displayedReceived),
+                        style: TextStyle(
+                          color: colors.secondary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
-
-                  const SizedBox(height: 4),
-
-                  Text(
-                    'Received by: ${payment.receivedBy}',
-
-                    maxLines: 1,
-
-                    overflow: TextOverflow.ellipsis,
-
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-
-                      fontSize: 11,
-                    ),
+                  const SizedBox(height: 2),
+                  _TileDetails(
+                    date: date,
+                    person: person,
+                    showRole: showRole,
+                    balance: balance,
                   ),
-
-                  const SizedBox(height: 3),
-                  Text(
-                    '${payment.reference} • Server confirmed',
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 11,
+                  const SizedBox(height: 8),
+                  if (splitLines.length > 1)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          for (final part in splitLines)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      PaymentMethodBreakdown.methodLabel(
+                                        part.method,
+                                      ),
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                  Text(
+                                    money(part.amount),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SydexBadge(
+                          PaymentMethodBreakdown.methodLabel(
+                            payment.paymentMethod.isEmpty
+                                ? 'cash'
+                                : payment.paymentMethod,
+                          ),
+                        ),
+                        Text(
+                          payment.reference,
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-
-                  const SizedBox(height: 3),
-
-                  Text(
-                    date,
-
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-
-                      fontSize: 11,
-                    ),
-                  ),
-
-                  const SizedBox(height: 6),
-
-                  Text(
-                    selectedMethod == 'all'
-                        ? 'Settlement: ${CurrencyFormatter.rupees(payment.amount)}, '
-                              'Received: ${CurrencyFormatter.rupees(displayedReceived)}'
-                        : 'Received via ${selectedMethod.toUpperCase()}: '
-                              '${CurrencyFormatter.rupees(displayedReceived)}',
-
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-
-                      fontSize: 10.5,
-
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-
-                  if (PaymentMethodBreakdown.display(payment.paymentMethodNote)
-                      case final splitDetails?) ...[
-                    const SizedBox(height: 3),
+                  if (selectedMethod == 'all' &&
+                      (payment.amount - displayedReceived).abs() >= .01) ...[
+                    const SizedBox(height: 6),
                     Text(
-                      splitDetails,
+                      'Settlement ${money(payment.amount)}',
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
                       ),
                     ),
                   ],
-
                   if (payment.discount > 0) ...[
-                    const SizedBox(height: 3),
-
+                    const SizedBox(height: 2),
                     Text(
-                      'Discount given: ${CurrencyFormatter.rupees(payment.discount)}',
-
-                      style: TextStyle(
-                        color: colors.error,
-
-                        fontSize: 10.5,
-
-                        fontWeight: FontWeight.w600,
-                      ),
+                      'Discount given ${money(payment.discount)}',
+                      style: TextStyle(color: colors.error, fontSize: 11.5),
                     ),
                   ],
-                  const SizedBox(height: 6),
-                  Text(
-                    payment.remainingBalance < 0
-                        ? CurrencyFormatter.balanceAfter(
-                            payment.remainingBalance,
-                          )
-                        : 'Remaining balance: ${CurrencyFormatter.rupees(payment.remainingBalance)}',
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
                 ],
               ),
             ),
-
-            const SizedBox(width: 6),
-
+            const SizedBox(width: 4),
             PopupMenuButton<String>(
               tooltip: 'Payment actions',
-
               onSelected: (value) {
                 if (value == 'hide') onHide();
                 if (value == 'delete') onDelete();
                 if (value == 'edit') onEdit();
               },
-
               itemBuilder: (context) => const [
+                PopupMenuItem<String>(value: 'edit', child: Text('Edit payment')),
                 PopupMenuItem<String>(
-                  value: 'edit',
-                  child: Row(
-                    children: [
-                      Icon(Icons.edit_outlined),
-                      SizedBox(width: 10),
-                      Text('Edit Payment'),
-                    ],
-                  ),
+                  value: 'hide',
+                  child: Text('Hide from ledger'),
                 ),
                 PopupMenuItem<String>(
                   value: 'delete',
-
-                  child: Row(
-                    children: [
-                      Icon(Icons.delete_outline_rounded),
-
-                      SizedBox(width: 10),
-
-                      Text('Delete Payment'),
-                    ],
-                  ),
+                  child: Text('Delete payment'),
                 ),
               ],
-
               icon: Icon(
                 Icons.more_vert_rounded,
                 color: colors.onSurfaceVariant,
@@ -3295,11 +3313,8 @@ class _EmptyPayments extends StatelessWidget {
 
   final String message;
 
-  const _EmptyPayments({
-    required this.colors,
-
-    this.message = 'Payments received from customers will appear here.',
-  });
+  const _EmptyPayments({required this.colors})
+    : message = 'Payments received from customers will appear here.';
 
   @override
   Widget build(BuildContext context) {
@@ -3341,7 +3356,7 @@ class _EmptyPayments extends StatelessWidget {
 
                 fontSize: 17,
 
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
 

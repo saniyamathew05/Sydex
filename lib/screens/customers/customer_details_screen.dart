@@ -1,8 +1,9 @@
+// Legacy selection helper is retained for backwards-compatible customer flows.
+// ignore_for_file: unused_element
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import '../../widgets/entry_date_button.dart';
 
 import '../../models/customer.dart';
 
@@ -18,7 +19,6 @@ import 'package:pdf/widgets.dart' as pw;
 
 import 'package:printing/printing.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/transaction_service.dart';
 import '../../services/payment_receipt_share_service.dart';
@@ -28,6 +28,9 @@ import '../payments/payment_screen.dart';
 
 import '../purchases/add_purchase_screen.dart';
 import '../../services/currency_formatter.dart';
+import '../../widgets/edit_payment_dialog.dart';
+import '../../theme/sydex_theme.dart';
+import '../../widgets/sydex_ui.dart';
 
 class CustomerDetailsScreen extends StatefulWidget {
   final Customer customer;
@@ -73,25 +76,81 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     });
   }
 
-  String get _hiddenHistoryKey =>
-      'customer_details_hidden_history_${widget.customer.id}';
-
   Future<void> _loadHiddenHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _hiddenHistoryIds.addAll(
-        prefs.getStringList(_hiddenHistoryKey) ?? const [],
-      );
+    final rows = await Supabase.instance.client
+        .from('payments')
+        .select('id')
+        .eq('customer_id', widget.customer.id)
+        .eq('hidden_from_ledger', true);
+    if (mounted) {
+      setState(() {
+      _hiddenHistoryIds
+        ..clear()
+        ..addAll((rows as List).map((row) => row['id'].toString()));
     });
+    }
   }
 
   Future<void> _hideHistoryEntry(Map<String, dynamic> entry) async {
     final id = entry['id']?.toString();
     if (id == null || id.isEmpty) return;
+    if (entry['entry_type']?.toString() != 'payment') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Only payments can be hidden. Use Delete to remove this entry.'),
+        ),
+      );
+      return;
+    }
+    try {
+      await Supabase.instance.client.rpc('set_payment_hidden_from_ledger', params: {
+        'p_payment_id': id,
+        'p_hidden': true,
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not hide entry: $error')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() => _hiddenHistoryIds.add(id));
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_hiddenHistoryKey, _hiddenHistoryIds.toList());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Hidden from customer history'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              if (!mounted) return;
+              await Supabase.instance.client.rpc('set_payment_hidden_from_ledger', params: {
+                'p_payment_id': id,
+                'p_hidden': false,
+              });
+              if (mounted) setState(() => _hiddenHistoryIds.remove(id));
+            },
+          ),
+        ),
+      );
+  }
+
+  Future<void> _restoreHiddenHistory() async {
+    if (_hiddenHistoryIds.isEmpty) return;
+    for (final id in _hiddenHistoryIds) {
+      await Supabase.instance.client.rpc('set_payment_hidden_from_ledger', params: {
+        'p_payment_id': id,
+        'p_hidden': false,
+      });
+    }
+    setState(() => _hiddenHistoryIds.clear());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Hidden customer history restored')),
+    );
   }
 
   Future<void> _selectAndHideEntries(List<Map<String, dynamic>> entries) async {
@@ -147,20 +206,57 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
       ),
     );
     if (confirmed != true || selected.isEmpty || !mounted) return;
-    setState(() => _hiddenHistoryIds.addAll(selected));
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_hiddenHistoryKey, _hiddenHistoryIds.toList());
+    for (final id in selected) {
+      final entry = entries.firstWhere((row) => row['id']?.toString() == id,
+          orElse: () => const <String, dynamic>{});
+      if (entry['entry_type']?.toString() == 'payment') {
+        await Supabase.instance.client.rpc('set_payment_hidden_from_ledger', params: {
+          'p_payment_id': id,
+          'p_hidden': true,
+        });
+      }
+    }
+    await _loadHiddenHistory();
   }
 
   Future<void> _finishHistorySelection() async {
     if (_selectedHistoryIds.isNotEmpty) {
-      setState(() {
-        _hiddenHistoryIds.addAll(_selectedHistoryIds);
+      final paymentIds = ledgerEntries
+          .where((entry) => entry['entry_type']?.toString() == 'payment')
+          .map((entry) => entry['id']?.toString())
+          .whereType<String>()
+          .toSet();
+      var skipped = 0;
+      for (final id in _selectedHistoryIds) {
+        if (!paymentIds.contains(id)) {
+          skipped++;
+          continue;
+        }
+        try {
+          await Supabase.instance.client.rpc('set_payment_hidden_from_ledger', params: {
+            'p_payment_id': id,
+            'p_hidden': true,
+          });
+        } catch (_) {
+          skipped++;
+        }
+      }
+      if (skipped > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '$skipped selected entr${skipped == 1 ? 'y was' : 'ies were'} not hidden. Only payments can be hidden.',
+            ),
+          ),
+        );
+      }
+      await _loadHiddenHistory();
+      if (mounted) {
+        setState(() {
         _selectedHistoryIds.clear();
         _selectingHistory = false;
       });
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_hiddenHistoryKey, _hiddenHistoryIds.toList());
+      }
     } else {
       setState(() => _selectingHistory = false);
     }
@@ -592,18 +688,24 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     }
   }
 
-  Future<void> _shareCustomerReceipt() async {
+  /// Sends the receipt of one payment, or of the latest.
+  Future<void> _shareCustomerReceipt([String? paymentId]) async {
     if (_sharingReceipt) return;
     setState(() => _sharingReceipt = true);
     try {
-      await PaymentReceiptShareService.shareLatest(
+      await PaymentReceiptShareService.send(
         context: context,
         customer: _displayCustomer,
+        paymentId: paymentId,
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not share receipt: $error')),
+        SnackBar(
+          content: Text(
+            'Could not send the receipt. ${PaymentReceiptShareService.errorText(error)}',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _sharingReceipt = false);
@@ -938,182 +1040,44 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
       context,
 
       MaterialPageRoute(
-        builder: (_) => PaymentScreen(customer: _displayCustomer),
+        builder: (_) => PaymentScreen(
+          customer: _displayCustomer,
+          offerLocation: _isOwner,
+        ),
       ),
     );
 
     await _refreshCustomerData();
   }
 
-  Future<void> _editReceivedPayment(Map<String, dynamic> entry) async {
+  Future<void> _editReceivedPayment(
+    Map<String, dynamic> entry, {
+    bool dateOnly = false,
+  }) async {
     final paymentId = entry['id']?.toString();
     if (paymentId == null || paymentId.isEmpty) return;
-
-    final amount = (entry['amount'] as num?)?.toDouble() ?? 0;
-    final discount = (entry['discount'] as num?)?.toDouble() ?? 0;
-    final amountController = TextEditingController(
-      text: amount.toStringAsFixed(2),
+    final result = await showEditPaymentDialog(
+      context,
+      amount: (entry['amount'] as num?)?.toDouble() ?? 0,
+      discount: (entry['discount'] as num?)?.toDouble() ?? 0,
+      notes: entry['notes']?.toString() ?? '',
+      method: entry['payment_method']?.toString() ?? 'cash',
+      methodNote: entry['payment_method_note']?.toString() ?? '',
+      transactionDate:
+          DateTime.tryParse(entry['transaction_date']?.toString() ?? '') ??
+          DateTime.now(),
+      dateOnly: dateOnly,
     );
-    final discountController = TextEditingController(
-      text: discount.toStringAsFixed(2),
-    );
-    final notesController = TextEditingController(
-      text: entry['notes']?.toString() ?? '',
-    );
-    final methodNoteController = TextEditingController(
-      text: entry['payment_method_note']?.toString() ?? '',
-    );
-    var method = (entry['payment_method']?.toString() ?? 'cash').toLowerCase();
-    const methods = ['cash', 'cheque', 'neft', 'gpay'];
-    if (!methods.contains(method)) method = 'cash';
-    final formKey = GlobalKey<FormState>();
-    DateTime paymentDate;
-    try {
-      paymentDate = DateTime.parse(
-        entry['transaction_date'].toString(),
-      ).toLocal();
-    } catch (_) {
-      paymentDate = DateTime.now();
-    }
-
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: EntryDialogTitle(
-            title: 'Edit received payment',
-            date: paymentDate,
-            helpText: 'Select payment date',
-            allowFuture: true,
-            onChanged: (picked) => setDialogState(() {
-              paymentDate = DateTime(
-                picked.year,
-                picked.month,
-                picked.day,
-                paymentDate.hour,
-                paymentDate.minute,
-                paymentDate.second,
-              );
-            }),
-          ),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Settlement amount (₹)',
-                      ),
-                      validator: (value) {
-                        final parsed = double.tryParse((value ?? '').trim());
-                        return parsed == null || parsed <= 0
-                            ? 'Enter an amount greater than zero'
-                            : null;
-                      },
-                    ),
-                    TextFormField(
-                      controller: discountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Discount (₹)',
-                      ),
-                      validator: (value) {
-                        final parsed = double.tryParse((value ?? '').trim());
-                        final enteredAmount =
-                            double.tryParse(amountController.text.trim()) ?? 0;
-                        return parsed == null ||
-                                parsed < 0 ||
-                                parsed >= enteredAmount
-                            ? 'Discount must be less than amount'
-                            : null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: method,
-                      decoration: const InputDecoration(
-                        labelText: 'Payment method',
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                        DropdownMenuItem(
-                          value: 'cheque',
-                          child: Text('Cheque'),
-                        ),
-                        DropdownMenuItem(value: 'neft', child: Text('NEFT')),
-                        DropdownMenuItem(
-                          value: 'gpay',
-                          child: Text('GPay / Online'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) setDialogState(() => method = value);
-                      },
-                    ),
-                    TextFormField(
-                      controller: methodNoteController,
-                      decoration: const InputDecoration(
-                        labelText: 'Payment method note',
-                      ),
-                    ),
-                    TextFormField(
-                      controller: notesController,
-                      decoration: const InputDecoration(labelText: 'Notes'),
-                      maxLines: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(dialogContext, {
-                  'amount': double.parse(amountController.text.trim()),
-                  'discount': double.parse(discountController.text.trim()),
-                  'notes': notesController.text,
-                  'method': method,
-                  'methodNote': methodNoteController.text,
-                  'transactionDate': paymentDate,
-                });
-              },
-              child: const Text('Save changes'),
-            ),
-          ],
-        ),
-      ),
-    );
-    amountController.dispose();
-    discountController.dispose();
-    notesController.dispose();
-    methodNoteController.dispose();
     if (result == null || !mounted) return;
 
     final success = await TransactionService.updatePayment(
       paymentId: paymentId,
-      amount: result['amount'] as double,
-      discount: result['discount'] as double,
-      notes: result['notes'] as String,
-      paymentMethod: result['method'] as String,
-      paymentMethodNote: result['methodNote'] as String,
-      transactionDate: result['transactionDate'] as DateTime,
+      amount: result.amount,
+      discount: result.discount,
+      notes: result.notes,
+      paymentMethod: result.method,
+      paymentMethodNote: result.methodNote,
+      transactionDate: result.transactionDate,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1242,19 +1206,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             }
 
             return AlertDialog(
-              title: EntryDialogTitle(
-                title: 'Edit Sale',
-                date: selectedDate,
-                helpText: 'Select sale date',
-                allowFuture: true,
-                onChanged: (picked) => setDialogState(() {
-                  selectedDate = DateTime(
-                    picked.year,
-                    picked.month,
-                    picked.day,
-                  );
-                }),
-              ),
+              title: const Text('Edit Sale'),
 
               content: SingleChildScrollView(
                 child: Column(
@@ -1278,6 +1230,40 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                     ),
 
                     const SizedBox(height: 16),
+
+                    InkWell(
+                      onTap: isSaving
+                          ? null
+                          : () async {
+                              final picked = await showDatePicker(
+                                context: dialogContext,
+
+                                initialDate: selectedDate,
+
+                                firstDate: DateTime(2000),
+
+                                lastDate: DateTime(2100),
+                              );
+
+                              if (picked == null) return;
+
+                              setDialogState(() {
+                                selectedDate = picked;
+                              });
+                            },
+
+                      borderRadius: BorderRadius.circular(12),
+
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Sale Date',
+
+                          prefixIcon: Icon(Icons.calendar_today_outlined),
+                        ),
+
+                        child: Text(_formatDate(selectedDate)),
+                      ),
+                    ),
 
                     const SizedBox(height: 16),
 
@@ -1475,28 +1461,17 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     final isPaid = _isPurchaseFullyPaid(entry);
     final isAccidental = _isAccidentalPurchase(entry);
 
-    if (!isPaid && !isAccidental) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This purchase has a payment recorded. It can be removed only after it has been fully paid.',
-          ),
-        ),
-      );
-      return;
-    }
-
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(isPaid ? 'Remove Paid Sale?' : 'Delete Accidental Sale?'),
+          title: const Text('Delete Sale?'),
           content: Text(
             isPaid
-                ? 'This purchase has already been fully paid. It will be removed from the customer transaction history. The payment records will remain unchanged.'
-                : 'This purchase has no payment recorded after it. It looks like an accidental purchase entry. Delete it permanently from the customer transaction history?',
+                ? 'This sale has already been fully paid. It will be removed and the customer balance recalculated. Payment records stay unchanged.'
+                : isAccidental
+                ? 'This sale has no payment recorded after it. Delete it permanently and recalculate the customer balance?'
+                : 'Payments were recorded after this sale. Deleting it will recalculate the balance, which may turn into an advance (credit) for the customer. Continue?',
           ),
           actions: [
             TextButton(
@@ -1779,19 +1754,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             }
 
             return AlertDialog(
-              title: EntryDialogTitle(
-                title: 'Return Products',
-                date: selectedDate,
-                helpText: 'Select return date',
-                allowFuture: true,
-                onChanged: (picked) => setDialogState(() {
-                  selectedDate = DateTime(
-                    picked.year,
-                    picked.month,
-                    picked.day,
-                  );
-                }),
-              ),
+              title: const Text('Return Products'),
 
               content: SingleChildScrollView(
                 child: Column(
@@ -1827,6 +1790,40 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                     ),
 
                     const SizedBox(height: 16),
+
+                    InkWell(
+                      onTap: isSaving
+                          ? null
+                          : () async {
+                              final picked = await showDatePicker(
+                                context: dialogContext,
+
+                                initialDate: selectedDate,
+
+                                firstDate: DateTime(2000),
+
+                                lastDate: DateTime(2100),
+                              );
+
+                              if (picked == null) return;
+
+                              setDialogState(() {
+                                selectedDate = picked;
+                              });
+                            },
+
+                      borderRadius: BorderRadius.circular(12),
+
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Return Date',
+
+                          prefixIcon: Icon(Icons.calendar_today_outlined),
+                        ),
+
+                        child: Text(_formatDate(selectedDate)),
+                      ),
+                    ),
 
                     const SizedBox(height: 16),
 
@@ -1895,6 +1892,141 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Return recorded successfully.')),
     );
+  }
+
+  Future<void> _editReturn(Map<String, dynamic> entry) async {
+    final amount = TextEditingController(text: ((entry['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(2));
+    final notes = TextEditingController(text: entry['notes']?.toString() ?? '');
+    var date = DateTime.tryParse(entry['transaction_date']?.toString() ?? '')?.toLocal() ?? DateTime.now();
+    final result = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setState) => AlertDialog(
+      title: const Text('Edit sales return'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Return amount')),
+        TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
+        ListTile(title: const Text('Return date'), subtitle: Text(_formatDate(date)), onTap: () async { final picked = await showDatePicker(context: dialogContext, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime(2100)); if (picked != null) setState(() => date = picked); }),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')), FilledButton(onPressed: () async {
+        final parsed = double.tryParse(amount.text.trim().replaceAll(',', ''));
+        if (parsed == null || parsed <= 0) {
+          ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(content: Text('Enter a valid return amount.')));
+          return;
+        }
+        try {
+          await Supabase.instance.client.rpc('update_return', params: {'p_entry_id': entry['id'], 'p_amount': parsed, 'p_notes': notes.text.trim(), 'p_transaction_date': date.toUtc().toIso8601String()});
+          if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+        } catch (error) {
+          if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text('Could not update return: $error')));
+        }
+      }, child: const Text('Save'))],
+    )));
+    amount.dispose(); notes.dispose();
+    if (result == true) await _refreshAfterPurchaseChange();
+  }
+
+  Future<void> _changeEntryDate(Map<String, dynamic> entry) async {
+    final entryId = entry['id']?.toString();
+    if (entryId == null || entryId.isEmpty) return;
+    final current =
+        DateTime.tryParse(
+          entry['transaction_date']?.toString() ?? '',
+        )?.toLocal() ??
+        DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Change entry date',
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await Supabase.instance.client.rpc(
+        'update_entry_date',
+        params: {
+          'p_entry_id': entryId,
+          'p_transaction_date': DateTime(
+            picked.year,
+            picked.month,
+            picked.day,
+            current.hour,
+            current.minute,
+            current.second,
+          ).toUtc().toIso8601String(),
+        },
+      );
+      await _refreshAfterPurchaseChange();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Date updated.')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not change the date: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteReceivedPayment(Map<String, dynamic> entry) async {
+    final paymentId = (entry['related_payment_id'] ?? entry['id'])?.toString();
+    if (paymentId == null || paymentId.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete payment?'),
+        content: Text(
+          'Delete the payment of ${_money((entry['amount'] as num?)?.toDouble() ?? 0)}? The customer balance and all later balances will be recalculated.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final success = await TransactionService.deletePayment(paymentId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Payment deleted and balance recalculated.'
+              : (TransactionService.errorMessage ??
+                    'Could not delete the payment.'),
+        ),
+      ),
+    );
+    if (success) await _refreshAfterPurchaseChange();
+  }
+
+  Future<void> _deleteSalesReturn(Map<String, dynamic> entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete sales return?'),
+        content: const Text('This will remove the return and recalculate the customer balance and all later payment balances.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await Supabase.instance.client.rpc('delete_sales_return', params: {'p_entry_id': entry['id']});
+      await _refreshAfterPurchaseChange();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sales return deleted and balance recalculated.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete sales return: $error')));
+    }
   }
 
   Future<void> _refreshAfterPurchaseChange() async {
@@ -2003,50 +2135,9 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             return bDate.compareTo(aDate);
           });
 
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        surfaceTintColor: Theme.of(context).colorScheme.surface,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: Icon(
-            Icons.arrow_back,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          customer.businessName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        actions: [
-          if (_isOwner)
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: OutlinedButton.icon(
-                onPressed: _editCustomer,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Theme.of(context).colorScheme.primary,
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ),
-        ],
-      ),
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -2055,238 +2146,202 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 920),
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      MediaQuery.paddingOf(context).top + 12,
+                      20,
+                      24,
+                    ),
                     children: [
-                      // Compact customer identity and outstanding balance header.
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
+                      Row(
+                        children: [
+                          SydexIconButton(
+                            icon: Icons.arrow_back_rounded,
+                            tooltip: 'Back',
+                            onPressed: () => Navigator.of(context).maybePop(),
                           ),
-                        ),
-                        child: Row(
+                          const Spacer(),
+                          if (_isOwner)
+                            SydexIconButton(
+                              icon: Icons.edit_outlined,
+                              tooltip: 'Edit customer',
+                              onPressed: _editCustomer,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      SydexReveal(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              radius: 23,
-                              backgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.primaryContainer,
-                              child: Text(
-                                customer.businessName.trim().isEmpty
-                                    ? '?'
-                                    : customer.businessName
-                                          .trim()[0]
-                                          .toUpperCase(),
+                            if (customer.location.trim().isNotEmpty)
+                              SydexEyebrow(customer.location),
+                            const SizedBox(height: 6),
+                            Text(
+                              customer.businessName,
+                              style: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -.8,
+                                height: 1.1,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            if (customer.phone.trim().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                customer.phone,
                                 style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 17,
+                                  fontSize: 13,
+                                  color: colors.onSurfaceVariant,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    customer.businessName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurface,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.location_on_outlined,
-                                        size: 14,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          customer.location,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SydexReveal(
+                        index: 1,
+                        child: SydexHeroCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SydexEyebrow(
+                                currentBalance < 0
+                                    ? 'Advance (credit)'
+                                    : 'Current amount due',
+                                color: Colors.white.withValues(alpha: .62),
+                              ),
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _money(currentBalance.abs()),
+                                  style: const TextStyle(
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -1,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
                                     ],
                                   ),
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.phone_outlined,
-                                        size: 13,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          customer.phone,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 30,
-                                              height: 28,
-                                            ),
-                                        padding: EdgeInsets.zero,
-                                        tooltip: 'Call customer',
-                                        onPressed: _callCustomer,
-                                        icon: Icon(
-                                          Icons.call_outlined,
-                                          size: 16,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.primary,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 30,
-                                              height: 28,
-                                            ),
-                                        padding: EdgeInsets.zero,
-                                        tooltip: 'Open customer WhatsApp chat',
-                                        onPressed: _whatsappCustomer,
-                                        icon: const Icon(
-                                          Icons.chat_outlined,
-                                          size: 16,
-                                          color: Color(0xFF159A69),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Share payment receipt',
-                                        visualDensity: VisualDensity.compact,
-                                        constraints:
-                                            const BoxConstraints.tightFor(
-                                              width: 30,
-                                              height: 28,
-                                            ),
-                                        padding: EdgeInsets.zero,
-                                        onPressed: _sharingReceipt
-                                            ? null
-                                            : _shareCustomerReceipt,
-                                        icon: const Icon(
-                                          Icons.receipt_long_outlined,
-                                          size: 16,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                ),
                               ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Opening balance ${_money(customer.openingBalance)}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: .62),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SydexReveal(
+                        index: 2,
+                        child: SydexAutoGrid(
+                          minItemWidth: 70,
+                          itemHeight: 98,
+                          minColumns: 4,
+                          spacing: 4,
+                          runSpacing: 10,
+                          children: [
+                            SydexQuickAction(
+                              icon: Icons.add_rounded,
+                              label: 'Add sale',
+                              onTap: _newPurchase,
                             ),
-                            const SizedBox(width: 8),
-                            Container(
-                              constraints: const BoxConstraints(minWidth: 94),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFEEF0),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    currentBalance < 0
-                                        ? 'Advance'
-                                        : 'Total Due',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: Color(0xFF8D5962),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _money(currentBalance.abs()),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w900,
-                                      color: Color(0xFFB4232F),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            SydexQuickAction(
+                              icon: Icons.account_balance_wallet_outlined,
+                              label: 'Add payment',
+                              onTap: _recordPayment,
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.assignment_return_outlined,
+                              label: 'Return',
+                              onTap: _recordReturn,
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.ios_share_rounded,
+                              label: _sharingReceipt ? 'Preparing…' : 'Send receipt',
+                              onTap: _sharingReceipt ? null : () => _shareCustomerReceipt(),
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.call_outlined,
+                              label: 'Call',
+                              onTap: _callCustomer,
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.chat_outlined,
+                              label: 'WhatsApp',
+                              onTap: _whatsappCustomer,
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.picture_as_pdf_outlined,
+                              label: 'Statement',
+                              onTap: _exportCustomerStatement,
+                            ),
+                            SydexQuickAction(
+                              icon: Icons.visibility_off_outlined,
+                              label: 'Hide entries',
+                              onTap: _isOwner
+                                  ? () => setState(() {
+                                      _activeTab = 'ledger';
+                                      _selectingHistory = true;
+                                    })
+                                  : null,
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      // Tabs arranged like the supplied reference: Ledger / Details / Purchases / Photos.
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            _customerTab('Ledger', 'ledger'),
-                            _customerTab('Details', 'details'),
-                            _customerTab('Sales', 'purchases'),
-                            _customerTab('Photos', 'photos'),
-                          ],
+                      const SizedBox(height: 16),
+                      SydexChoiceChips(
+                        options: const ['Ledger', 'Details', 'Sales', 'Photos'],
+                        selected: switch (_activeTab) {
+                          'details' => 'Details',
+                          'purchases' => 'Sales',
+                          'photos' => 'Photos',
+                          _ => 'Ledger',
+                        },
+                        onSelected: (label) => setState(
+                          () => _activeTab = switch (label) {
+                            'Details' => 'details',
+                            'Sales' => 'purchases',
+                            'Photos' => 'photos',
+                            _ => 'ledger',
+                          },
                         ),
                       ),
                       const SizedBox(height: 12),
                       if (_activeTab == 'ledger') ...[
                         _buildLedgerFilterSelector(),
+                        if (_hiddenHistoryIds.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _restoreHiddenHistory,
+                              icon: const Icon(Icons.visibility_outlined),
+                              label: Text(
+                                'Restore hidden entries (${_hiddenHistoryIds.length})',
+                              ),
+                            ),
+                          ),
                         if (_selectingHistory)
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton(
                               onPressed: _finishHistorySelection,
                               child: Text(
-                                'Finish selection (${_selectedHistoryIds.length})',
+                                'Hide from ledger (${_selectedHistoryIds.length})',
                               ),
                             ),
                           ),
                         const SizedBox(height: 10),
-                        _buildLedgerTableHeader(),
                         if (_filteredLedgerEntries(allEntries).isEmpty)
                           _buildEmptyHistory()
                         else
@@ -2398,7 +2453,12 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
           : SafeArea(
               top: false,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                padding: sydexPageInsets(
+                  MediaQuery.sizeOf(context).width,
+                  maxWidth: 920,
+                  top: 10,
+                  bottom: 10,
+                ),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surface,
                   border: Border(
@@ -2410,45 +2470,23 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: ElevatedButton.icon(
-                          onPressed: _recordPayment,
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add Payment', maxLines: 1),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF18A66A),
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.surface,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ),
-                        ),
+                      child: OutlinedButton.icon(
+                        onPressed: _newPurchase,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add sale', maxLines: 1),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: ElevatedButton.icon(
-                          onPressed: _newPurchase,
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Add Sale', maxLines: 1),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.primary,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.surface,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ),
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: _recordPayment,
+                        icon: const Icon(Icons.south_west_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Receive payment', maxLines: 1),
                         ),
                       ),
                     ),
@@ -2456,107 +2494,6 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 ),
               ),
             ),
-    );
-  }
-
-  Widget _customerTab(String label, String value) {
-    final selected = _activeTab == value;
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: () => setState(() => _activeTab = value),
-        onLongPress: value == 'ledger'
-            ? () => setState(() => _selectingHistory = true)
-            : null,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          decoration: BoxDecoration(
-            color: selected
-                ? Theme.of(context).colorScheme.primaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: selected
-                ? Border(
-                    bottom: BorderSide(
-                      color: Theme.of(context).colorScheme.primary,
-                      width: 2,
-                    ),
-                  )
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-              color: selected
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLedgerTableHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              'Date',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              'Description',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              'Amount',
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              'Balance',
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -2574,7 +2511,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
         children: [
           const Text(
             'Customer Details',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
           _detailRow('Business name', customer.businessName),
@@ -2602,10 +2539,12 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 label: const Text('WhatsApp'),
               ),
               OutlinedButton.icon(
-                onPressed: _sharingReceipt ? null : _shareCustomerReceipt,
+                onPressed: _sharingReceipt
+                    ? null
+                    : () => _shareCustomerReceipt(),
                 icon: const Icon(Icons.receipt_long_outlined, size: 16),
                 label: Text(
-                  _sharingReceipt ? 'Preparing receipt…' : 'Share receipt',
+                  _sharingReceipt ? 'Preparing receipt…' : 'Send receipt',
                 ),
               ),
               if (_isOwner)
@@ -2630,7 +2569,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             title,
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
@@ -2655,7 +2594,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     ),
     child: Column(
       children: [
-        Icon(Icons.photo_library_outlined, size: 38, color: Color(0xFF8A9B8F)),
+        Icon(Icons.photo_library_outlined, size: 38, color: Color(0xFF8A867F)),
         SizedBox(height: 8),
         Text(
           'No signatures or photos yet',
@@ -2697,7 +2636,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
 
               size: 48,
 
-              color: Theme.of(context).colorScheme.outline,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
 
             const SizedBox(height: 12),
@@ -2729,51 +2668,12 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
       'Payment Refused',
       'Sales',
     ];
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: filters.map((filter) {
-            final selected = _selectedLedgerFilter == filter;
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: ChoiceChip(
-                label: Text(filter),
-                selected: selected,
-                showCheckmark: false,
-                onSelected: (_) {
-                  setState(() => _selectedLedgerFilter = filter);
-                },
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                selectedColor: Theme.of(context).colorScheme.primaryContainer,
-                labelStyle: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? Theme.of(context).colorScheme.primary
-                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                side: BorderSide(
-                  color: selected
-                      ? const Color(0xFF8DCB9F)
-                      : Theme.of(context).colorScheme.outlineVariant,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-              ),
-            );
-          }).toList(),
-        ),
-      ),
+    return SydexChoiceChips(
+      options: filters,
+      selected: filters.contains(_selectedLedgerFilter)
+          ? _selectedLedgerFilter
+          : 'All',
+      onSelected: (filter) => setState(() => _selectedLedgerFilter = filter),
     );
   }
 
@@ -2834,6 +2734,9 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
         (type == 'payment' ? 'cash' : '');
 
     final paymentMethodNote = entry['payment_method_note']?.toString() ?? '';
+    // The stored split ("Split amounts: cash=…") is shown as its own row, so
+    // only the hand-written part of the note is shown as a note.
+    final methodNoteText = PaymentMethodBreakdown.noteText(paymentMethodNote);
     final displayedPaymentMethod =
         PaymentMethodBreakdown.display(paymentMethodNote) ??
         _paymentMethodLabel(paymentMethod);
@@ -2861,18 +2764,22 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
 
     return GestureDetector(
       onLongPress: () {
-        if (!_selectingHistory) {
-          setState(() => _selectingHistory = true);
+        if (_isOwner && !isRefusal && mounted) {
+          setState(() {
+            _selectingHistory = true;
+            final id = entry['id']?.toString();
+            if (id != null && id.isNotEmpty) _selectedHistoryIds.add(id);
+          });
         }
       },
       child: Card(
         margin: const EdgeInsets.only(bottom: 12),
-        color: isRefusal ? Theme.of(context).colorScheme.errorContainer : null,
+          color: isRefusal ? SydexColors.refusedTint(context) : null,
         shape: isRefusal
             ? RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(
-                  color: Theme.of(context).colorScheme.error,
+                  color: SydexColors.refused(context),
                   width: 1.5,
                 ),
               )
@@ -2907,7 +2814,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                   CircleAvatar(
                     radius: 21,
                     backgroundColor: isRefusal
-                        ? Theme.of(context).colorScheme.error
+                        ? SydexColors.refused(context)
                         : null,
 
                     child: Icon(
@@ -2947,7 +2854,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                           style: TextStyle(
                             fontSize: 17,
 
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                             color: isRefusal
                                 ? Theme.of(context).colorScheme.error
                                 : null,
@@ -2965,6 +2872,29 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                             color: Theme.of(
                               context,
                             ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+
+                        const SizedBox(height: 4),
+
+                        Text(
+                          isRefusal
+                              ? CurrencyFormatter.currentAmountDue(
+                                  currentBalance,
+                                )
+                              : isPurchase || isBouncedCheck
+                              ? '+${_money(displayedAmount)}'
+                              : '-${_money(displayedAmount)}',
+                          style: TextStyle(
+                            fontSize: isRefusal ? 14 : 18,
+                            fontWeight: FontWeight.w600,
+                            color:
+                                isRefusal ||
+                                    isPurchase ||
+                                    isBouncedCheck ||
+                                    entry['is_bounced'] == true
+                                ? Theme.of(context).colorScheme.error
+                                : Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                       ],
@@ -2998,21 +2928,17 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                             ),
                           ),
                           PopupMenuItem<String>(
-                            value: 'delete_accidental',
-                            enabled: isAccidental,
-                            child: const ListTile(
+                            value: isPaid ? 'remove_paid' : 'delete_accidental',
+                            child: ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.delete_outline),
-                              title: Text('Delete Accidental Sale'),
-                            ),
-                          ),
-                          PopupMenuItem<String>(
-                            value: 'remove_paid',
-                            enabled: isPaid,
-                            child: const ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.remove_circle_outline),
-                              title: Text('Remove Paid Sale'),
+                              leading: const Icon(Icons.delete_outline),
+                              title: Text(
+                                isPaid
+                                    ? 'Remove Paid Sale'
+                                    : isAccidental
+                                    ? 'Delete Accidental Sale'
+                                    : 'Delete Sale',
+                              ),
                             ),
                           ),
                         ];
@@ -3025,16 +2951,20 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                       onSelected: (value) {
                         if (value == 'hide') {
                           _hideHistoryEntry(entry);
+                        } else if (value == 'edit') {
+                          _editReturn(entry);
+                        } else if (value == 'delete') {
+                          _deleteSalesReturn(entry);
                         }
                       },
                       itemBuilder: (context) => [
                         const PopupMenuItem<String>(
-                          value: 'hide',
-                          child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.visibility_off_outlined),
-                            title: Text('Remove from customer history'),
-                          ),
+                          value: 'edit',
+                          child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Edit sales return')),
+                        ),
+                        const PopupMenuItem<String>(
+                          value: 'delete',
+                          child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.delete_outline), title: Text('Delete sales return')),
                         ),
                       ],
                     ),
@@ -3046,6 +2976,24 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                       tooltip: 'Edit received payment',
                       onPressed: () => _editReceivedPayment(entry),
                       icon: const Icon(Icons.edit_outlined),
+                    ),
+
+                  if (_isOwner &&
+                      (isBouncedCheck ||
+                          (type == 'payment' && entry['is_bounced'] == true)))
+                    IconButton(
+                      tooltip: 'Change date',
+                      onPressed: () => _changeEntryDate(entry),
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                    ),
+
+                  if (_isOwner &&
+                      type == 'payment' &&
+                      entry['is_bounced'] != true)
+                    IconButton(
+                      tooltip: 'Delete payment',
+                      onPressed: () => _deleteReceivedPayment(entry),
+                      icon: const Icon(Icons.delete_outline),
                     ),
 
                   if (!isPurchase &&
@@ -3076,25 +3024,6 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                       ],
                     ),
 
-                  Text(
-                    isPurchase || isBouncedCheck
-                        ? '+${_money(displayedAmount)}'
-                        : '-${_money(displayedAmount)}',
-
-                    style: TextStyle(
-                      fontSize: 18,
-
-                      fontWeight: FontWeight.bold,
-
-                      color:
-                          isRefusal ||
-                              isPurchase ||
-                              isBouncedCheck ||
-                              entry['is_bounced'] == true
-                          ? Colors.red
-                          : Colors.green,
-                    ),
-                  ),
                 ],
               ),
 
@@ -3109,6 +3038,11 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 ),
                 const SizedBox(height: 8),
                 _detailRow('Outcome', 'Customer refused payment'),
+                const SizedBox(height: 8),
+                _detailRow(
+                  'Current amount due',
+                  _money(currentBalance < 0 ? 0 : currentBalance),
+                ),
                 if (notes.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   _detailRow('Note', notes),
@@ -3199,9 +3133,9 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                   _detailRow('Payment Split', splitDetails),
                 ],
 
-                if (paymentMethodNote.isNotEmpty) ...[
+                if (methodNoteText.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  _detailRow('Payment Method Note', paymentMethodNote),
+                  _detailRow('Payment Method Note', methodNoteText),
                 ],
 
                 const SizedBox(height: 8),
@@ -3220,7 +3154,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                 ),
               ],
 
-              if (notes.isNotEmpty) ...[
+              if (notes.isNotEmpty && !isRefusal) ...[
                 const SizedBox(height: 14),
 
                 Container(
@@ -3249,6 +3183,20 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                   signaturePath: entry['signature_path'].toString(),
                 ),
               ],
+
+              if (type == 'payment' && entry['is_bounced'] != true) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _sharingReceipt
+                        ? null
+                        : () => _shareCustomerReceipt(entry['id']?.toString()),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                    label: const Text('Send receipt on WhatsApp'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -3264,8 +3212,10 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
 
   Widget _detailRow(String title, String value) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
+          flex: 2,
           child: Text(
             title,
             style: TextStyle(
@@ -3274,7 +3224,16 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
           ),
         ),
 
-        Text(value, style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(width: 12),
+
+        Expanded(
+          flex: 3,
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
       ],
     );
   }
@@ -3343,7 +3302,11 @@ class _SignaturePreviewState extends State<_SignaturePreview> {
       crossAxisAlignment: CrossAxisAlignment.start,
 
       children: [
-        const Text('Signature', style: TextStyle(fontWeight: FontWeight.w600)),
+        const Text(
+          'Signature',
+
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
 
         const SizedBox(height: 8),
 

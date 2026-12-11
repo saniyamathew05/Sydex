@@ -1,3 +1,5 @@
+// Location filter helper is retained for route data compatibility.
+// ignore_for_file: unused_element
 import 'package:flutter/material.dart';
 
 import '../../models/customer.dart';
@@ -6,6 +8,7 @@ import '../../services/currency_formatter.dart';
 import '../../services/salesman_visit_service.dart';
 import '../../services/transaction_service.dart';
 import 'salesman_customer_screen.dart';
+import '../../widgets/sydex_ui.dart';
 
 /// Salesman's daily route and visit-status screen.
 ///
@@ -189,7 +192,10 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
           : RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: sydexPageInsets(
+          MediaQuery.sizeOf(context).width,
+          maxWidth: 860,
+        ),
                 children: [
                   if (_error != null) ...[
                     _ErrorBanner(message: _error!),
@@ -204,7 +210,7 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
                           Text(
                             _routeName ?? 'Daily route',
                             style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -259,14 +265,14 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
                                 child: Text(
                                   'Visit progress',
                                   style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
                               Text(
                                 '$completed / $total',
                                 style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -288,7 +294,7 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
                   Text(
                     'Customers on route',
                     style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -321,10 +327,10 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
         ? 'Refused today'
         : 'Not visited';
     final statusColor = status == 'paid'
-        ? Colors.green
+        ? Theme.of(context).colorScheme.onSurfaceVariant
         : status == 'rejected'
         ? theme.colorScheme.error
-        : theme.colorScheme.outline;
+        : theme.colorScheme.onSurfaceVariant;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -366,7 +372,7 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.primary,
                           fontSize: 14,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
@@ -429,7 +435,7 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
                             );
                             if (mounted) await _refresh();
                           },
-                    child: const Text('Open customer'),
+                    child: const Text('Open', semanticsLabel: 'Open customer'),
                   ),
                 ],
               ],

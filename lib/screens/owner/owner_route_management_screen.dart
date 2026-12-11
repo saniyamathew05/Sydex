@@ -4,8 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -18,6 +16,9 @@ import '../../services/customer_service.dart';
 import '../../services/salesman_visit_service.dart';
 import '../../services/transaction_service.dart';
 import '../customers/customer_details_screen.dart';
+import '../../widgets/customer_map.dart';
+import '../../widgets/root_back_guard.dart';
+import '../../widgets/sydex_ui.dart';
 
 /// Owner tools for reusable named routes and per-day location assignments.
 /// Requires the SQL migration in owner_route_management_schema.sql.
@@ -49,10 +50,7 @@ class _OwnerRouteManagementScreenState
   List<Map<String, dynamic>> _salesmen = [];
   final Map<String, List<String>> _todayAssignments = {};
   final Map<String, List<String>> _todayCustomerAssignments = {};
-
-  /// Routes the owner queued for each salesman, oldest first. They start one
-  /// by one when the current route is finished.
-  final Map<String, List<Map<String, dynamic>>> _queuedRoutesBySalesman = {};
+  final Map<String, List<String>> _queuedCustomerAssignments = {};
   Map<String, Map<String, String>> _todayCustomerStatusesBySalesman = {};
   final Map<String, String> _customerFiltersBySalesman = {};
   final Map<String, String> _customerSearchBySalesman = {};
@@ -61,6 +59,8 @@ class _OwnerRouteManagementScreenState
   final Set<String> _selectedSalesmanIds = {};
   Set<String> _selectedCustomerIds = {};
   List<Map<String, dynamic>> _mapVisits = [];
+  int _mapCustomerCount = 0;
+  String _mapSalesmanId = '';
   bool _mapVisitsLoading = false;
   bool _mapVisitsRefreshPending = false;
 
@@ -71,32 +71,25 @@ class _OwnerRouteManagementScreenState
     return null;
   }
 
-  DateTime _routeUpdatedAt(Map<String, dynamic> route) =>
-      DateTime.tryParse(route['updated_at']?.toString() ?? '')?.toLocal() ??
-      DateTime.fromMillisecondsSinceEpoch(0);
+  Set<String> _decodeCustomerIds(String value) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is List) {
+        return decoded.map((entry) => entry.toString()).toSet();
+      }
+    } catch (_) {
+      // Legacy rows may contain a malformed serialized value; treat them as
+      // having no explicit customer selection rather than showing a wrong
+      // count or crashing the route screen.
+    }
+    return <String>{};
+  }
 
-  /// Routes with the most recently added or edited first.
-  List<Map<String, dynamic>> get _routesNewestFirst =>
-      [..._routes]
-        ..sort((a, b) => _routeUpdatedAt(b).compareTo(_routeUpdatedAt(a)));
-
-  Set<String> _routeCustomerIds(Map<String, dynamic>? route) => route == null
-      ? <String>{}
-      : Set<String>.from(
-          ((route['customer_ids'] as List?) ?? const []).map(
-            (value) => value.toString(),
-          ),
-        );
-
-  /// Opens a saved route and shows exactly the customers saved under it.
-  /// A brand-new route with no customers keeps any picks already made.
-  void _openRoute(String? id) {
-    setState(() {
-      _selectedRouteId = id;
-      _selectedSalesmanIds.clear();
-      final saved = _routeCustomerIds(_selectedRoute);
-      if (saved.isNotEmpty) _selectedCustomerIds = saved;
-    });
+  int get _selectedCustomerCount {
+    final knownIds = CustomerService.customers
+        .map((customer) => customer.id)
+        .toSet();
+    return _selectedCustomerIds.where(knownIds.contains).length;
   }
 
   List<String> _locationsForSelectedCustomers() {
@@ -248,6 +241,11 @@ class _OwnerRouteManagementScreenState
             .eq('company_id', companyId)
             .lte('route_date', todayKey)
             .order('route_date', ascending: false),
+        _client
+            .from('salesman_route_queue')
+            .select('salesman_id, customer_ids, created_at, company_id')
+            .eq('company_id', companyId)
+            .order('created_at'),
         SalesmanVisitService.loadTodayStatusesForOwnerBySalesman(
           companyId: companyId,
         ),
@@ -256,9 +254,23 @@ class _OwnerRouteManagementScreenState
       final assignmentRows = List<Map<String, dynamic>>.from(
         results[2] as List,
       );
+      final queuedRows = List<Map<String, dynamic>>.from(results[3] as List);
       final todayStatuses = Map<String, Map<String, String>>.from(
-        results[3] as Map<String, Map<String, String>>,
+        results[4] as Map<String, Map<String, String>>,
       );
+      final queuedAssignments = <String, List<String>>{};
+      for (final row in queuedRows) {
+        final id = (row['salesman_id'] ?? '').toString();
+        final raw = row['customer_ids'];
+        final ids = raw is List
+            ? raw.map((e) => e.toString()).toList()
+            : raw is String
+            ? _decodeCustomerIds(raw).toList()
+            : const <String>[];
+        if (id.isNotEmpty) {
+          queuedAssignments.putIfAbsent(id, () => <String>[]).addAll(ids);
+        }
+      }
       final assignments = <String, List<String>>{};
       final customerAssignments = <String, List<String>>{};
       for (final row in assignmentRows) {
@@ -297,12 +309,8 @@ class _OwnerRouteManagementScreenState
             (p) => (p['role'] ?? '').toString().toLowerCase() == 'salesman',
           )
           .toList();
-      final queued = await _loadQueuedRoutes(companyId);
       if (!mounted) return;
       setState(() {
-        _queuedRoutesBySalesman
-          ..clear()
-          ..addAll(queued);
         _companyId = companyId;
         _routes = List<Map<String, dynamic>>.from(results[0] as List);
         _salesmen = salesmen;
@@ -312,12 +320,13 @@ class _OwnerRouteManagementScreenState
         _todayCustomerAssignments
           ..clear()
           ..addAll(customerAssignments);
+        _queuedCustomerAssignments
+          ..clear()
+          ..addAll(queuedAssignments);
         _todayCustomerStatusesBySalesman = todayStatuses;
-        final knownIds = _routes.map((r) => r['id'].toString()).toSet();
-        if (!knownIds.contains(_selectedRouteId)) _selectedRouteId = null;
         _selectedRouteId ??= _routes.isEmpty
             ? null
-            : _routesNewestFirst.first['id'].toString();
+            : _routes.first['id'].toString();
         final availableSalesmanIds = _salesmen
             .map((salesman) => salesman['id'].toString())
             .toSet();
@@ -327,13 +336,13 @@ class _OwnerRouteManagementScreenState
         _selectedSalesmanIds.removeWhere(
           (id) => !availableSalesmanIds.contains(id),
         );
-        _selectedCustomerIds = _selectedRoute == null
-            ? <String>{}
-            : Set<String>.from(
-                ((_selectedRoute!['customer_ids'] as List?) ?? const []).map(
-                  (e) => e.toString(),
-                ),
-              );
+        final rawCustomerIds = _selectedRoute?['customer_ids'];
+        final parsedCustomerIds = rawCustomerIds is List
+            ? rawCustomerIds.map((e) => e.toString()).toSet()
+            : rawCustomerIds is String && rawCustomerIds.trim().isNotEmpty
+            ? _decodeCustomerIds(rawCustomerIds)
+            : <String>{};
+        _selectedCustomerIds = parsedCustomerIds;
         _loading = false;
       });
       _subscribeToVisitStatuses(companyId);
@@ -392,8 +401,6 @@ class _OwnerRouteManagementScreenState
             .select('id, business_name, location, latitude, longitude')
             .eq('company_id', companyId)
             .eq('is_active', true)
-            .not('latitude', 'is', null)
-            .not('longitude', 'is', null)
             .order('business_name')
             .limit(2000),
       );
@@ -417,8 +424,15 @@ class _OwnerRouteManagementScreenState
         for (final row in statuses)
           row['customer_id'].toString(): row['status']?.toString() ?? '',
       };
+      final recorded = await _loadRecordedPlaces(
+        customers
+            .where((row) => row['latitude'] == null)
+            .map((row) => row['id'].toString())
+            .toSet(),
+      );
       final points = <Map<String, dynamic>>[];
-      for (final customer in customers) {
+      for (final row in customers) {
+        final customer = {...row, ...?recorded[row['id'].toString()]};
         final lat = double.tryParse(customer['latitude']?.toString() ?? '');
         final lng = double.tryParse(customer['longitude']?.toString() ?? '');
         if (lat == null ||
@@ -439,6 +453,7 @@ class _OwnerRouteManagementScreenState
       if (!mounted) return;
       setState(() {
         _mapVisits = points;
+        _mapCustomerCount = customers.length;
       });
     } catch (error) {
       debugPrint('Load visit map points failed: $error');
@@ -450,6 +465,52 @@ class _OwnerRouteManagementScreenState
           unawaited(_loadMapVisits());
         }
       }
+    }
+  }
+
+  /// Places recorded with earlier payments and refusals, for customers whose
+  /// own record has no place yet.
+  Future<Map<String, Map<String, dynamic>>> _loadRecordedPlaces(
+    Set<String> customerIds,
+  ) async {
+    if (customerIds.isEmpty) return const {};
+    try {
+      final audits = List<Map<String, dynamic>>.from(
+        await _client
+            .from('salesman_visit_audit')
+            .select('status_id, latitude, longitude')
+            .order('captured_at', ascending: false)
+            .limit(500),
+      );
+      if (audits.isEmpty) return const {};
+      final statuses = List<Map<String, dynamic>>.from(
+        await _client
+            .from('salesman_customer_daily_status')
+            .select('id, customer_id')
+            .inFilter('id', [
+              for (final audit in audits) audit['status_id'].toString(),
+            ]),
+      );
+      final customerByStatus = {
+        for (final row in statuses)
+          row['id'].toString(): row['customer_id'].toString(),
+      };
+      final places = <String, Map<String, dynamic>>{};
+      for (final audit in audits) {
+        final customerId = customerByStatus[audit['status_id'].toString()];
+        if (customerId == null || !customerIds.contains(customerId)) continue;
+        places.putIfAbsent(
+          customerId,
+          () => {
+            'latitude': audit['latitude'],
+            'longitude': audit['longitude'],
+          },
+        );
+      }
+      return places;
+    } catch (error) {
+      debugPrint('Could not load recorded visit places: $error');
+      return const {};
     }
   }
 
@@ -467,28 +528,27 @@ class _OwnerRouteManagementScreenState
           .insert({
             'company_id': companyId,
             'route_name': name,
-            'locations': <String>[],
+            'locations': _locationsForSelectedCustomers(),
+            'customer_ids': _selectedCustomerIds.toList(),
           })
-          .select('id, route_name, locations, updated_at, company_id')
+          .select('id, route_name, locations, customer_ids, updated_at, company_id')
           .single();
       if (!mounted) return;
       setState(() {
-        _routes.add({
-          ...Map<String, dynamic>.from(row),
-          'customer_ids': <String>[],
-          'updated_at':
-              row['updated_at'] ?? DateTime.now().toUtc().toIso8601String(),
-        });
+        _routes.add(Map<String, dynamic>.from(row));
         _routes.sort(
           (a, b) => a['route_name'].toString().toLowerCase().compareTo(
             b['route_name'].toString().toLowerCase(),
           ),
         );
         _selectedRouteId = row['id'].toString();
-        _selectedCustomerIds = <String>{};
         _routeNameController.clear();
       });
-      _message('Route created. Select its locations below.');
+      _message(
+        _selectedCustomerIds.isEmpty
+            ? 'Route created. Add its customers below.'
+            : 'Route created with ${_selectedCustomerIds.length} customers.',
+      );
     } catch (error) {
       debugPrint('Create route failed: $error');
       _message(
@@ -532,8 +592,9 @@ class _OwnerRouteManagementScreenState
     controller.dispose();
     if (name == null ||
         name.trim().isEmpty ||
-        name.trim() == route['route_name'])
+        name.trim() == route['route_name']) {
       return;
+    }
     setState(() => _saving = true);
     try {
       await _client
@@ -570,67 +631,52 @@ class _OwnerRouteManagementScreenState
 
   Future<void> _saveTemplateLocations() async {
     final route = _selectedRoute;
-    if (route == null) return;
+    if (route == null || _saving) return;
+    final customerIds = _selectedCustomerIds.toList();
+    final locations = _locationsForSelectedCustomers();
     setState(() => _saving = true);
     try {
-      if (_selectedCustomerIds.isEmpty) {
-        _message('Select at least one customer first.');
-        return;
-      }
-      final locations = _locationsForSelectedCustomers();
-      await _client
+      final savedRoute = await _client
           .from('salesman_route_templates')
           .update({
             'locations': locations,
-            'customer_ids': _selectedCustomerIds.toList(),
+            'customer_ids': customerIds,
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           })
-          .eq('id', route['id'].toString());
+          .eq('id', route['id'].toString())
+          .select('id, locations, customer_ids')
+          .single();
       if (!mounted) return;
       setState(() {
         final index = _routes.indexWhere(
           (r) => r['id'].toString() == route['id'].toString(),
         );
-        if (index >= 0)
-          _routes[index] = {
-            ..._routes[index],
-            'locations': locations,
-            'customer_ids': _selectedCustomerIds.toList(),
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          };
+        if (index >= 0) {
+          _routes[index] = {..._routes[index], ...savedRoute};
+        }
       });
-      _message('Default locations saved for ${route['route_name']}.');
+      _message('Customer selection saved for ${route['route_name']}.');
     } catch (error) {
       debugPrint('Save route locations failed: $error');
-      _message('Could not save these locations. Please try again.');
+      _message('Could not save the customer selection. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _selectRouteCustomers() async {
-    final eligible =
-        CustomerService.customers
-            .where(
-              (customer) =>
-                  // A route should only be assigned from customers who
-                  // currently owe money. A customer whose balance reaches
-                  // zero after today's payment remains visible to the
-                  // salesman through today's visit/status record. Existing
-                  // assignments to other salesmen do not exclude a customer.
-                  TransactionService.getCustomerBalance(customer.id) > 0,
-            )
-            .toList()
-          ..sort(
-            (a, b) => a.businessName.toLowerCase().compareTo(
-              b.businessName.toLowerCase(),
-            ),
-          );
-    // Start with the current route selection so individual customer choices
-    // can be added to customers already included through locations.
+    if (_saving) return;
+    final eligible = List<Customer>.from(CustomerService.customers)
+      ..sort(
+        (a, b) => a.businessName.toLowerCase().compareTo(
+          b.businessName.toLowerCase(),
+        ),
+      );
+    // Editing must preserve saved IDs even when a customer is not currently
+    // in the active customer list. Only an explicit removal changes membership.
     final selected = Set<String>.from(_selectedCustomerIds);
     var searchQuery = '';
-    await showDialog<void>(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -647,12 +693,9 @@ class _OwnerRouteManagementScreenState
                   ? 'Choose customers to visit'
                   : '${selected.length} customers selected',
             ),
-            insetPadding: const EdgeInsets.symmetric(
-              horizontal: 24,
-              vertical: 24,
-            ),
+            insetPadding: const EdgeInsets.all(16),
             content: SizedBox(
-              width: MediaQuery.sizeOf(context).width * 0.82,
+              width: math.min(620, MediaQuery.sizeOf(context).width - 48),
               height: MediaQuery.sizeOf(context).height * 0.68,
               child: Column(
                 children: [
@@ -676,13 +719,33 @@ class _OwnerRouteManagementScreenState
                         setDialogState(() => searchQuery = value),
                   ),
                   const SizedBox(height: 10),
+                  _actionRow([
+                    _outlinedAction(
+                      icon: Icons.visibility_outlined,
+                      label: 'View selected',
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () async {
+                              await _showSelectedCustomers(
+                                dialogContext,
+                                selected,
+                                eligible,
+                              );
+                              setDialogState(() {});
+                            },
+                    ),
+                    _outlinedAction(
+                      icon: Icons.clear_all_rounded,
+                      label: 'Clear all',
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () => setDialogState(() => selected.clear()),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
                   if (eligible.isEmpty)
                     const Expanded(
-                      child: Center(
-                        child: Text(
-                          'No customers with a pending balance found.',
-                        ),
-                      ),
+                      child: Center(child: Text('No active customers found.')),
                     )
                   else if (filteredEligible.isEmpty)
                     const Expanded(
@@ -697,6 +760,7 @@ class _OwnerRouteManagementScreenState
                           final otherSalesmen =
                               _otherSalesmenAssignedToCustomer(customer.id);
                           return CheckboxListTile(
+                            key: ValueKey(customer.id),
                             value: selected.contains(customer.id),
                             title: Text(customer.businessName),
                             subtitle: Column(
@@ -748,25 +812,88 @@ class _OwnerRouteManagementScreenState
             ),
             actions: [
               TextButton(
-                onPressed: eligible.isEmpty
-                    ? null
-                    : () => setDialogState(() => selected.clear()),
-                child: const Text('Clear selected'),
-              ),
-              TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancel'),
               ),
               FilledButton(
                 onPressed: () {
-                  setState(() => _selectedCustomerIds = selected);
-                  Navigator.pop(dialogContext);
+                  Navigator.pop(dialogContext, true);
                 },
-                child: const Text('Save selection'),
+                child: const Text('Save'),
               ),
             ],
           );
         },
+      ),
+    );
+    if (confirmed == true && mounted) {
+      setState(() => _selectedCustomerIds = Set<String>.from(selected));
+      await _saveTemplateLocations();
+    }
+  }
+
+  Future<void> _showSelectedCustomers(
+    BuildContext parentContext,
+    Set<String> selected,
+    List<Customer> eligible,
+  ) async {
+    // Show customers in route order (the order they were selected), which is
+    // the same order and numbering the salesman sees.
+    final byId = {for (final customer in eligible) customer.id: customer};
+    final selectedCustomers = selected
+        .map((id) => byId[id])
+        .whereType<Customer>()
+        .toList();
+    await showDialog<void>(
+      context: parentContext,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('${selected.length} customers selected'),
+          content: SizedBox(
+            width: 520,
+            height: 460,
+            child: selectedCustomers.isEmpty
+                ? const Center(child: Text('No customers selected.'))
+                : ListView.separated(
+                    itemCount: selectedCustomers.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final customer = selectedCustomers[index];
+                      return ListTile(
+                        dense: true,
+                        leading: SizedBox(
+                          width: 32,
+                          child: Text(
+                            '${index + 1}.',
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        title: Text(customer.businessName),
+                        subtitle: Text(customer.location),
+                        trailing: IconButton(
+                          tooltip: 'Remove customer',
+                          icon: const Icon(Icons.remove_circle_outline),
+                          onPressed: () {
+                            selected.remove(customer.id);
+                            selectedCustomers.removeAt(index);
+                            setDialogState(() {});
+                          },
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -791,6 +918,7 @@ class _OwnerRouteManagementScreenState
     // would accidentally add every customer in it.
     final selectedLocations = <String>{};
     var searchQuery = '';
+    var applied = false;
 
     await showDialog<void>(
       context: context,
@@ -829,6 +957,14 @@ class _OwnerRouteManagementScreenState
                     ),
                     onChanged: (value) =>
                         setDialogState(() => searchQuery = value),
+                  ),
+                  const SizedBox(height: 10),
+                  _outlinedAction(
+                    icon: Icons.clear_all_rounded,
+                    label: 'Clear all',
+                    onPressed: selectedLocations.isEmpty
+                        ? null
+                        : () => setDialogState(selectedLocations.clear),
                   ),
                   const SizedBox(height: 8),
                   Expanded(
@@ -871,12 +1007,6 @@ class _OwnerRouteManagementScreenState
             ),
             actions: [
               TextButton(
-                onPressed: selectedLocations.isEmpty
-                    ? null
-                    : () => setDialogState(selectedLocations.clear),
-                child: const Text('Clear'),
-              ),
-              TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancel'),
               ),
@@ -897,15 +1027,19 @@ class _OwnerRouteManagementScreenState
                       ...selectedIds,
                     },
                   );
+                  applied = selectedIds.isNotEmpty;
                   Navigator.pop(dialogContext);
                 },
-                child: const Text('Use locations'),
+                child: const Text('Add'),
               ),
             ],
           );
         },
       ),
     );
+    if (applied && mounted && _selectedRoute != null) {
+      await _saveTemplateLocations();
+    }
   }
 
   Future<void> _assignForToday() async {
@@ -967,7 +1101,6 @@ class _OwnerRouteManagementScreenState
             ..._routes[routeIndex],
             'locations': locations,
             'customer_ids': _selectedCustomerIds.toList(),
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
         }
         for (final salesmanId in activeSalesmanIds) {
@@ -997,106 +1130,25 @@ class _OwnerRouteManagementScreenState
     }
   }
 
-  Future<Map<String, List<Map<String, dynamic>>>> _loadQueuedRoutes(
-    String companyId,
-  ) async {
-    final result = <String, List<Map<String, dynamic>>>{};
-    try {
-      final rows = await _client
-          .from('salesman_route_queue')
-          .select('id, salesman_id, locations, customer_ids, created_at')
-          .eq('company_id', companyId)
-          .order('created_at')
-          .order('id');
-      for (final raw in List<Map<String, dynamic>>.from(rows)) {
-        final row = Map<String, dynamic>.from(raw);
-        row['customer_ids'] = _customerIdsFrom(row['customer_ids']);
-        final salesmanId = (row['salesman_id'] ?? '').toString();
-        if (salesmanId.isEmpty) continue;
-        result.putIfAbsent(salesmanId, () => []).add(row);
-      }
-    } catch (error) {
-      // Queued routes are extra information; the page still works without.
-      debugPrint('Could not load queued routes: $error');
-    }
-    return result;
-  }
-
-  List<String> _customerIdsFrom(dynamic value) {
-    if (value is List) return value.map((e) => e.toString()).toList();
-    if (value is String && value.trim().isNotEmpty) {
-      try {
-        final decoded = jsonDecode(value);
-        if (decoded is List) return decoded.map((e) => e.toString()).toList();
-      } catch (_) {}
-    }
-    return <String>[];
-  }
-
-  /// The saved route whose customers match, so a queued route can be shown
-  /// by name ("Harbour line") instead of as a bare list.
-  String? _routeNameForCustomers(List<String> customerIds) {
-    final wanted = customerIds.toSet();
-    if (wanted.isEmpty) return null;
-    for (final route in _routes) {
-      final ids = _customerIdsFrom(route['customer_ids']).toSet();
-      if (ids.isNotEmpty &&
-          ids.length == wanted.length &&
-          ids.containsAll(wanted)) {
-        return route['route_name']?.toString();
-      }
-    }
-    return null;
-  }
-
-  List<String> _locationsForCustomerIds(Iterable<String> ids) {
-    final wanted = ids.toSet();
-    final locations = <String>{};
-    for (final customer in CustomerService.customers) {
-      if (wanted.contains(customer.id) && customer.location.trim().isNotEmpty) {
-        locations.add(customer.location.trim());
-      }
-    }
-    final list = locations.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return list;
-  }
-
-  /// Owner finishes a salesman's current route, for example when the
-  /// salesman forgot to press Finish route. The next queued route starts.
   Future<void> _removeTodayAssignment({
     required String salesmanId,
     required String salesmanName,
   }) async {
-    final queue = _queuedRoutesBySalesman[salesmanId] ?? const [];
-    String nextLine;
-    if (queue.isEmpty) {
-      nextLine = '$salesmanName will have no route until you assign a new one.';
-    } else {
-      final next = queue.first;
-      final ids = _customerIdsFrom(next['customer_ids']);
-      final name = _routeNameForCustomers(ids) ?? 'The next queued route';
-      nextLine =
-          '$name (${ids.length} customer${ids.length == 1 ? '' : 's'}) will start for $salesmanName straight away.';
-    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.flag_outlined, size: 32),
-        title: const Text('Finish this route?'),
+        title: const Text('Remove route assignment?'),
         content: Text(
-          'Are you sure you want to finish $salesmanName’s current route?\n\n'
-          'Visits and payments already recorded stay saved.\n\n$nextLine',
-          style: const TextStyle(fontSize: 16, height: 1.45),
+          'Remove the active route assignment for $salesmanName? The saved route and past assignment records will remain.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('No, keep it'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Yes, finish route'),
+            child: const Text('Remove assignment'),
           ),
         ],
       ),
@@ -1113,308 +1165,15 @@ class _OwnerRouteManagementScreenState
       await _load();
       _message(
         activation.toString() == 'next_route_activated'
-            ? 'Route finished for $salesmanName. Their next queued route has started.'
-            : 'Route finished for $salesmanName.',
+            ? 'Current route removed for $salesmanName. The next queued route is now active.'
+            : 'Route assignment removed for $salesmanName.',
       );
     } catch (error) {
-      debugPrint('Finish salesman route failed: $error');
-      _message('Could not finish this route. Please try again.');
+      debugPrint('Remove daily route failed: $error');
+      _message('Could not remove today’s route. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  /// Change which customers are on a queued route before it starts.
-  Future<void> _editQueuedRoute({
-    required String salesmanName,
-    required Map<String, dynamic> queued,
-  }) async {
-    final selected = _customerIdsFrom(queued['customer_ids']).toSet();
-    final routeName =
-        _routeNameForCustomers(selected.toList()) ?? 'Queued route';
-    var query = '';
-    final customers = [...CustomerService.customers]
-      ..sort(
-        (a, b) => a.businessName.toLowerCase().compareTo(
-          b.businessName.toLowerCase(),
-        ),
-      );
-    final result = await showDialog<Set<String>>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final shown = customers.where((customer) {
-            final q = query.trim().toLowerCase();
-            return q.isEmpty ||
-                customer.businessName.toLowerCase().contains(q) ||
-                customer.location.toLowerCase().contains(q);
-          }).toList();
-          return AlertDialog(
-            title: Text('Edit $routeName'),
-            content: SizedBox(
-              width: 480,
-              height: 460,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'For $salesmanName. Tick the customers to visit on this route.',
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    decoration: const InputDecoration(
-                      labelText: 'Search customers',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                    onChanged: (value) => setDialogState(() => query = value),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${selected.length} selected',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 4),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: shown.length,
-                      itemBuilder: (context, index) {
-                        final customer = shown[index];
-                        return CheckboxListTile(
-                          value: selected.contains(customer.id),
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(customer.businessName),
-                          subtitle: Text(customer.location),
-                          onChanged: (value) => setDialogState(() {
-                            if (value == true) {
-                              selected.add(customer.id);
-                            } else {
-                              selected.remove(customer.id);
-                            }
-                          }),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: selected.isEmpty
-                    ? null
-                    : () => Navigator.pop(dialogContext, selected),
-                child: const Text('Save changes'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (result == null || result.isEmpty || !mounted) return;
-
-    // Keep the original visit order for customers that stay on the route,
-    // then add newly ticked customers at the end.
-    final original = _customerIdsFrom(queued['customer_ids']);
-    final ordered = [
-      ...original.where(result.contains),
-      ...result.where((id) => !original.contains(id)),
-    ];
-    setState(() => _saving = true);
-    try {
-      await _client.rpc(
-        'update_queued_salesman_route',
-        params: {
-          'p_queue_id': queued['id'].toString(),
-          'p_locations': _locationsForCustomerIds(ordered),
-          'p_customer_ids': ordered,
-        },
-      );
-      if (!mounted) return;
-      await _load();
-      _message('Queued route updated for $salesmanName.');
-    } catch (error) {
-      debugPrint('Update queued route failed: $error');
-      _message(
-        'Could not update this queued route. It may have already started.',
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _removeQueuedRoute({
-    required String salesmanName,
-    required Map<String, dynamic> queued,
-  }) async {
-    final ids = _customerIdsFrom(queued['customer_ids']);
-    final name = _routeNameForCustomers(ids) ?? 'this queued route';
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove queued route?'),
-        content: Text(
-          'Remove $name for $salesmanName? It has not started yet, so no visits are affected.',
-          style: const TextStyle(fontSize: 16, height: 1.45),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('No, keep it'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Yes, remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true || !mounted) return;
-    setState(() => _saving = true);
-    try {
-      await _client.rpc(
-        'remove_queued_salesman_route',
-        params: {'p_queue_id': queued['id'].toString()},
-      );
-      if (!mounted) return;
-      await _load();
-      _message('Queued route removed for $salesmanName.');
-    } catch (error) {
-      debugPrint('Remove queued route failed: $error');
-      _message('Could not remove this queued route. Please try again.');
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Widget _queuedRoutesSection({
-    required String salesmanId,
-    required String salesmanName,
-  }) {
-    final queue = _queuedRoutesBySalesman[salesmanId] ?? const [];
-    if (queue.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
-    final names = {
-      for (final customer in CustomerService.customers)
-        customer.id: customer.businessName,
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Divider(height: 24),
-          Row(
-            children: [
-              Icon(Icons.schedule_rounded, color: scheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Queued next (${queue.length})',
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'These start one by one when the current route is finished. You can change them until then.',
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
-          ),
-          for (var i = 0; i < queue.length; i++)
-            Builder(
-              builder: (context) {
-                final queued = queue[i];
-                final ids = _customerIdsFrom(queued['customer_ids']);
-                final routeName =
-                    _routeNameForCustomers(ids) ?? 'Queued route ${i + 1}';
-                final customerNames = ids
-                    .map((id) => names[id])
-                    .whereType<String>()
-                    .toList();
-                return Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        i == 0 ? 'Next: $routeName' : '${i + 1}. $routeName',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${ids.length} customer${ids.length == 1 ? '' : 's'}',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                      if (customerNames.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final name in customerNames)
-                              Chip(
-                                label: Text(name),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _saving
-                                ? null
-                                : () => _editQueuedRoute(
-                                    salesmanName: salesmanName,
-                                    queued: queued,
-                                  ),
-                            icon: const Icon(Icons.edit_outlined),
-                            label: const Text('Edit customers'),
-                          ),
-                          TextButton.icon(
-                            onPressed: _saving
-                                ? null
-                                : () => _removeQueuedRoute(
-                                    salesmanName: salesmanName,
-                                    queued: queued,
-                                  ),
-                            icon: const Icon(Icons.delete_outline_rounded),
-                            label: const Text('Remove'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
-    );
   }
 
   Future<void> _addCustomersToSalesman({
@@ -1473,10 +1232,16 @@ class _OwnerRouteManagementScreenState
               );
           return AlertDialog(
             title: const Text('Add customers to salesman routes'),
+            insetPadding: const EdgeInsets.all(16),
             content: SizedBox(
-              width: screenSize.width > 700 ? 520 : screenSize.width * .82,
+              width: math.min(560, screenSize.width - 48),
               height: screenSize.height * .72,
-              child: Column(
+              // Small or sideways screens scroll instead of overflowing.
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: SizedBox(
+                    height: math.max(constraints.maxHeight, 560),
+                    child: Column(
                 children: [
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -1507,7 +1272,8 @@ class _OwnerRouteManagementScreenState
                       ),
                     ],
                   ),
-                  ConstrainedBox(
+                  Container(
+                    width: double.infinity,
                     constraints: const BoxConstraints(maxHeight: 104),
                     child: SingleChildScrollView(
                       child: Wrap(
@@ -1545,7 +1311,7 @@ class _OwnerRouteManagementScreenState
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: insertBeforeCustomerId,
+                    initialValue: insertBeforeCustomerId,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Position on $salesmanName’s route',
@@ -1677,6 +1443,9 @@ class _OwnerRouteManagementScreenState
                           ),
                   ),
                 ],
+                    ),
+                  ),
+                ),
               ),
             ),
             actions: [
@@ -1695,7 +1464,7 @@ class _OwnerRouteManagementScreenState
                 child: Text(
                   selectedIds.isEmpty
                       ? 'Choose customers'
-                      : 'Add ${selectedIds.length} customer${selectedIds.length == 1 ? '' : 's'} to ${selectedSalesmanIds.length} salesman${selectedSalesmanIds.length == 1 ? '' : 's'}',
+                      : 'Add ${selectedIds.length} customer${selectedIds.length == 1 ? '' : 's'}',
                 ),
               ),
             ],
@@ -1957,7 +1726,7 @@ class _OwnerRouteManagementScreenState
           pw.Text('Salesman: $salesmanName'),
           if (routeName.isNotEmpty) pw.Text('Route: $routeName'),
           pw.SizedBox(height: 14),
-          pw.Table.fromTextArray(
+          pw.TableHelper.fromTextArray(
             headers: const ['#', 'Customer', 'Location', 'Phone'],
             data: [
               for (var i = 0; i < customers.length; i++)
@@ -2082,21 +1851,58 @@ class _OwnerRouteManagementScreenState
 
     return Scaffold(
       backgroundColor: colors.surfaceContainerLowest,
-      appBar: AppBar(
-        title: Text(switch (widget.page) {
-          OwnerRoutePage.places => 'Places & Routes',
-          OwnerRoutePage.salesmen => 'Salesmen & Assigned Routes',
-          OwnerRoutePage.map => 'Route Map View',
-        }),
-        actions: [
-          IconButton(
-            onPressed: _load,
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: _loading
+      body: SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              child: SydexScreenHeader(
+                eyebrow: switch (widget.page) {
+                  OwnerRoutePage.places => 'Places & routes',
+                  OwnerRoutePage.salesmen => 'Salesmen & assigned routes',
+                  OwnerRoutePage.map => 'Customer locations and visits',
+                },
+                title: switch (widget.page) {
+                  OwnerRoutePage.places => 'Routes',
+                  OwnerRoutePage.salesmen => 'Salesmen',
+                  OwnerRoutePage.map => 'Visit audit',
+                },
+                leading: sydexCanGoBack(context)
+                    ? SydexIconButton(
+                        icon: Icons.arrow_back_rounded,
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      )
+                    : null,
+                actions: [
+                  if (widget.page == OwnerRoutePage.places)
+                    OutlinedButton.icon(
+                      onPressed: _openSalesmenPage,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      icon: const Icon(Icons.badge_outlined, size: 18),
+                      label: const Text('Salesmen'),
+                    ),
+                  SydexIconButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: 'Refresh',
+                    onPressed: () {
+                      _load();
+                      if (widget.page == OwnerRoutePage.map) _loadMapVisits();
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? Center(
@@ -2116,497 +1922,463 @@ class _OwnerRouteManagementScreenState
               ),
             )
           : widget.page == OwnerRoutePage.places
-          ? ListView(
-              padding: EdgeInsets.all(
-                MediaQuery.sizeOf(context).width < 600 ? 12 : 20,
-              ),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Create a reusable route',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 12),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final compact = constraints.maxWidth < 420;
-                            final routeNameField = TextField(
-                              controller: _routeNameController,
-                              textInputAction: TextInputAction.done,
-                              onSubmitted: (_) {
-                                if (!_saving) _createRoute();
-                              },
-                              decoration: const InputDecoration(
-                                labelText: 'Route name',
-                                hintText: 'e.g. ABC Route',
-                              ),
-                            );
-                            final createButton = FilledButton.icon(
-                              onPressed: _saving ? null : _createRoute,
-                              icon: const Icon(Icons.add_road_rounded),
-                              label: const Text('Create route'),
-                            );
-                            if (compact) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  routeNameField,
-                                  const SizedBox(height: 10),
-                                  createButton,
-                                ],
-                              );
-                            }
-                            return Row(
-                              children: [
-                                Expanded(child: routeNameField),
-                                const SizedBox(width: 10),
-                                createButton,
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_routes.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _buildSavedRoutesOverview(),
-                ],
-                const SizedBox(height: 14),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Set up who to visit',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'First choose the areas, then choose whether to visit everyone there or only selected customers.',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 14),
-                        if (_routes.isEmpty)
-                          const Text('Create your first route to get started.')
-                        else
-                          DropdownButtonFormField<String>(
-                            value: _selectedRouteId,
-                            decoration: const InputDecoration(
-                              labelText: 'Saved route',
-                            ),
-                            items: _routesNewestFirst
-                                .map(
-                                  (route) => DropdownMenuItem<String>(
-                                    value: route['id'].toString(),
-                                    child: Text(
-                                      route['route_name'].toString(),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: _openRoute,
-                          ),
-                        const SizedBox(height: 18),
-                        Text(
-                          'Choose customers for this route',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Select the customers to visit. Only these selected customers will appear for the owner and salesman.',
-                        ),
-                        const SizedBox(height: 12),
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.people_alt_outlined),
-                          title: Text(
-                            _selectedCustomerIds.isEmpty
-                                ? 'No customers selected'
-                                : '${_selectedCustomerIds.length} customers selected',
-                          ),
-                          subtitle: const Text(
-                            'Build the route by mixing full locations with individual customers.',
-                          ),
-                        ),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: _selectedRoute == null
-                                  ? null
-                                  : _selectRouteCustomers,
-                              icon: const Icon(Icons.people_alt_outlined),
-                              label: const Text('Add customers'),
-                            ),
-                            OutlinedButton.icon(
-                              // Location selection can be prepared before a
-                              // named route is selected; the chosen customer
-                              // IDs are applied to the route on save.
-                              onPressed: _saving ? null : _selectRouteLocations,
-                              icon: const Icon(Icons.location_on_outlined),
-                              label: const Text('Add locations'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.icon(
-                              onPressed:
-                                  _saving ||
-                                      _selectedRoute == null ||
-                                      _selectedCustomerIds.isEmpty
-                                  ? null
-                                  : _saveTemplateLocations,
-                              icon: const Icon(Icons.save_outlined),
-                              label: Text('Save customer selection'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _saving || _selectedRoute == null
-                                  ? null
-                                  : _renameRoute,
-                              icon: const Icon(Icons.edit_outlined),
-                              label: const Text('Rename route'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _saving || _selectedRoute == null
-                                  ? null
-                                  : _deleteRoute,
-                              icon: const Icon(Icons.delete_outline),
-                              label: const Text('Delete route'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        Divider(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Assign route to salesmen',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Select one or more salesmen. The route stays assigned until you remove it from Salesmen & Assigned Routes. Assignments use the selected customers above, and the same customer can be assigned to multiple salesmen.',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        ..._salesmen.map((salesman) {
-                          final salesmanId = salesman['id'].toString();
-                          final currentLocations =
-                              _todayAssignments[salesmanId];
-                          final subtitle = currentLocations == null
-                              ? 'No active route assignment'
-                              : currentLocations.isEmpty
-                              ? 'No active route assignment'
-                              : 'Location order: ${currentLocations.join(' → ')}';
-                          return CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: _selectedSalesmanIds.contains(salesmanId),
-                            title: Text(
-                              (salesman['name'] ?? 'Salesman').toString(),
-                            ),
-                            subtitle: Text(subtitle),
-                            onChanged: (selected) {
-                              setState(() {
-                                if (selected == true) {
-                                  _selectedSalesmanIds.add(salesmanId);
-                                } else {
-                                  _selectedSalesmanIds.remove(salesmanId);
-                                }
-                              });
-                            },
-                          );
-                        }),
-                        const SizedBox(height: 8),
-                        FilledButton.icon(
-                          onPressed:
-                              _saving ||
-                                  _selectedRoute == null ||
-                                  _selectedSalesmanIds.isEmpty ||
-                                  _selectedCustomerIds.isEmpty
-                              ? null
-                              : _assignForToday,
-                          icon: const Icon(Icons.route_outlined),
-                          label: const Text(
-                            'Assign route to selected salesmen',
-                          ),
-                        ),
-                        if (_salesmen.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              'No salesman accounts were found. Add a user with the Salesman role first.',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            )
+          ? _buildPlacesPage()
           : widget.page == OwnerRoutePage.salesmen
           ? _buildSalesmenPage()
           : _buildMapPage(),
-    );
-  }
-
-  static const _monthNames = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
-  String _updatedLabel(Map<String, dynamic> route) {
-    final at = _routeUpdatedAt(route);
-    if (at.millisecondsSinceEpoch == 0) return '';
-    final now = DateTime.now();
-    final day = DateTime(at.year, at.month, at.day);
-    final today = DateTime(now.year, now.month, now.day);
-    if (day == today) return 'Updated today';
-    if (day == today.subtract(const Duration(days: 1))) {
-      return 'Updated yesterday';
-    }
-    return 'Updated ${at.day} ${_monthNames[at.month - 1]}';
-  }
-
-  /// Every saved route, newest first, with the customers selected under it.
-  Widget _buildSavedRoutesOverview() {
-    final scheme = Theme.of(context).colorScheme;
-    final names = {
-      for (final customer in CustomerService.customers)
-        customer.id: customer.businessName,
-    };
-    final routes = _routesNewestFirst;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Your routes',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Newest first. Tap a route to see or change its customers.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < routes.length; i++) ...[
-              if (i > 0) const Divider(height: 1),
-              Builder(
-                builder: (context) {
-                  final route = routes[i];
-                  final id = route['id'].toString();
-                  final selected = id == _selectedRouteId;
-                  final ids = ((route['customer_ids'] as List?) ?? const [])
-                      .map((e) => e.toString())
-                      .toList();
-                  final customerNames = ids
-                      .map((cid) => names[cid])
-                      .whereType<String>()
-                      .toList();
-                  final updated = _updatedLabel(route);
-                  return Material(
-                    color: selected
-                        ? scheme.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _openRoute(id),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 14,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    route['route_name'].toString(),
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                if (i == 0)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: scheme.primary,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                    child: Text(
-                                      'Newest',
-                                      style: TextStyle(
-                                        color: scheme.onPrimary,
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              [
-                                ids.isEmpty
-                                    ? 'No customers selected yet'
-                                    : '${ids.length} customer${ids.length == 1 ? '' : 's'}',
-                                if (updated.isNotEmpty) updated,
-                              ].join(', '),
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                            if (customerNames.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  for (final name in customerNames.take(8))
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: scheme.surface,
-                                        border: Border.all(
-                                          color: scheme.outlineVariant,
-                                        ),
-                                        borderRadius: BorderRadius.circular(99),
-                                      ),
-                                      child: Text(
-                                        name,
-                                        style: const TextStyle(fontSize: 14),
-                                      ),
-                                    ),
-                                  if (customerNames.length > 8)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 6,
-                                      ),
-                                      child: Text(
-                                        '+${customerNames.length - 8} more',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: scheme.primary,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
           ],
+            ),
+          ),
         ),
       ),
     );
   }
 
+  void _openSalesmenPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            const OwnerRouteManagementScreen(page: OwnerRoutePage.salesmen),
+      ),
+    );
+  }
+
+  Widget _stepTitle(String title, [String? hint]) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: colors.onSurface,
+          ),
+        ),
+        if (hint != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              hint,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static const _actionHeight = Size.fromHeight(46);
+
+  /// Every button on this page sits in a row of equal-width buttons, so they
+  /// line up with the fields above them on any screen size.
+  Widget _actionRow(List<Widget> buttons) => Row(
+    children: [
+      for (final (index, button) in buttons.indexed) ...[
+        if (index > 0) const SizedBox(width: 10),
+        Expanded(child: button),
+      ],
+    ],
+  );
+
+  Widget _outlinedAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+    String? tooltip,
+    bool danger = false,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final button = OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: _actionHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        foregroundColor: danger ? colors.error : null,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18),
+            const SizedBox(width: 8),
+            Text(label, maxLines: 1),
+          ],
+        ),
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
+
+  Widget _primaryAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) => FilledButton(
+    onPressed: onPressed,
+    style: FilledButton.styleFrom(
+      minimumSize: _actionHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+    ),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: 8),
+          Text(label, maxLines: 1),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _viewSelection() async {
+    final before = _selectedCustomerIds.length;
+    await _showSelectedCustomers(
+      context,
+      _selectedCustomerIds,
+      CustomerService.customers,
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (_selectedCustomerIds.length != before && _selectedRoute != null) {
+      await _saveTemplateLocations();
+    }
+  }
+
+  void _chooseRoute(String? id) {
+    setState(() {
+      _selectedRouteId = id;
+      _selectedSalesmanIds.clear();
+      final rawCustomerIds = _selectedRoute?['customer_ids'];
+      // A saved route is authoritative. Do not merge the previous route's
+      // selection, which caused unrelated customers to be counted.
+      _selectedCustomerIds = rawCustomerIds is List
+          ? rawCustomerIds.map((value) => value.toString()).toSet()
+          : rawCustomerIds is String
+          ? _decodeCustomerIds(rawCustomerIds)
+          : <String>{};
+    });
+  }
+
+  Widget _buildPlacesPage() {
+    final phone = MediaQuery.sizeOf(context).width < 600;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(phone ? 20 : 24, 10, phone ? 20 : 24, 24),
+      children: [
+        SydexTwoColumn(
+          breakpoint: 820,
+          primary: [
+            _newRouteCard(),
+            const SizedBox(height: 12),
+            _editRouteCard(),
+          ],
+          secondary: [_assignRouteCard()],
+        ),
+      ],
+    );
+  }
+
+  Widget _newRouteCard() => SydexCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _stepTitle('New route'),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final field = TextField(
+              controller: _routeNameController,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (!_saving) _createRoute();
+              },
+              decoration: const InputDecoration(
+                labelText: 'Route name',
+                hintText: 'e.g. ABC Route',
+              ),
+            );
+            final create = _primaryAction(
+              icon: Icons.add_rounded,
+              label: 'Create route',
+              onPressed: _saving ? null : _createRoute,
+            );
+            if (constraints.maxWidth < 420) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [field, const SizedBox(height: 10), create],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: field),
+                const SizedBox(width: 10),
+                SizedBox(width: 150, height: 52, child: create),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
+
+  Widget _editRouteCard() {
+    final colors = Theme.of(context).colorScheme;
+    final canEdit = !_saving && _selectedRoute != null;
+    final count = _selectedCustomerCount;
+    final locations = _locationsForSelectedCustomers();
+    return SydexCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _stepTitle(
+            'Saved route',
+            'Choose a route, then choose who to visit on it.',
+          ),
+          const SizedBox(height: 16),
+          if (_routes.isEmpty)
+            Text(
+              'Create your first route to get started.',
+              style: TextStyle(color: colors.onSurfaceVariant),
+            )
+          else
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              key: ValueKey(_selectedRouteId),
+              initialValue: _selectedRouteId,
+              decoration: const InputDecoration(labelText: 'Route'),
+              items: _routes
+                  .map(
+                    (route) => DropdownMenuItem<String>(
+                      value: route['id'].toString(),
+                      child: Text(
+                        route['route_name'].toString(),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _chooseRoute,
+            ),
+          const SizedBox(height: 10),
+          _actionRow([
+            _outlinedAction(
+              icon: Icons.edit_outlined,
+              label: 'Rename',
+              tooltip: 'Rename route',
+              onPressed: canEdit ? _renameRoute : null,
+            ),
+            _outlinedAction(
+              icon: Icons.delete_outline_rounded,
+              label: 'Delete',
+              tooltip: 'Delete route',
+              danger: canEdit,
+              onPressed: canEdit ? _deleteRoute : null,
+            ),
+          ]),
+          const SizedBox(height: 18),
+          Divider(height: 1, color: colors.outlineVariant),
+          const SizedBox(height: 16),
+          _stepTitle(
+            'Customers on this route',
+            'Only the customers you choose are shown to the salesman.',
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+            constraints: const BoxConstraints(minHeight: 56),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.people_alt_outlined,
+                  size: 20,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        count == 0
+                            ? 'No customers selected'
+                            : '$count customer${count == 1 ? '' : 's'} selected',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (locations.isNotEmpty)
+                        Text(
+                          locations.join(', '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (count > 0)
+                  TextButton(
+                    onPressed: _saving ? null : _viewSelection,
+                    child: const Text('View'),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          _actionRow([
+            _outlinedAction(
+              icon: Icons.person_add_alt_1_outlined,
+              label: 'Add customers',
+              onPressed: canEdit ? _selectRouteCustomers : null,
+            ),
+            _outlinedAction(
+              icon: Icons.add_location_alt_outlined,
+              label: 'Add locations',
+              // Locations can be prepared before a route is chosen; they are
+              // applied to the route on save.
+              onPressed: _saving ? null : _selectRouteLocations,
+            ),
+          ]),
+          const SizedBox(height: 10),
+          _primaryAction(
+            icon: Icons.check_rounded,
+            label: 'Save route',
+            onPressed: canEdit ? _saveTemplateLocations : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _assignRouteCard() {
+    final colors = Theme.of(context).colorScheme;
+    final chosen = _selectedSalesmanIds.length;
+    return SydexCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _stepTitle(
+            'Assign to salesmen',
+            'The route stays assigned until you remove it. A customer can be on more than one salesman’s route.',
+          ),
+          const SizedBox(height: 8),
+          if (_salesmen.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'No salesman accounts were found. Add a user with the Salesman role first.',
+                style: TextStyle(color: colors.error),
+              ),
+            ),
+          for (final (index, salesman) in _salesmen.indexed) ...[
+            if (index > 0) Divider(height: 1, color: colors.outlineVariant),
+            _salesmanChoice(salesman),
+          ],
+          const SizedBox(height: 10),
+          _primaryAction(
+            icon: Icons.route_outlined,
+            label: chosen == 0
+                ? 'Assign route'
+                : 'Assign route to $chosen salesm${chosen == 1 ? 'a' : 'e'}n',
+            onPressed:
+                _saving ||
+                    _selectedRoute == null ||
+                    _selectedSalesmanIds.isEmpty ||
+                    _selectedCustomerIds.isEmpty
+                ? null
+                : _assignForToday,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _salesmanChoice(Map<String, dynamic> salesman) {
+    final salesmanId = salesman['id'].toString();
+    final name = (salesman['name'] ?? 'Salesman').toString();
+    final assigned = (_todayCustomerAssignments[salesmanId] ?? const <String>[])
+        .toSet()
+        .length;
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.trailing,
+      secondary: SydexAvatar(name, size: 36),
+      value: _selectedSalesmanIds.contains(salesmanId),
+      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        assigned == 0
+            ? 'No customers assigned'
+            : '$assigned customer${assigned == 1 ? '' : 's'} assigned',
+      ),
+      onChanged: (selected) {
+        setState(() {
+          if (selected == true) {
+            _selectedSalesmanIds.add(salesmanId);
+          } else {
+            _selectedSalesmanIds.remove(salesmanId);
+          }
+        });
+      },
+    );
+  }
+
   Widget _buildSalesmenPage() {
     return ListView(
-      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 20),
+      padding: EdgeInsets.fromLTRB(
+        MediaQuery.sizeOf(context).width < 600 ? 20 : 24,
+        8,
+        MediaQuery.sizeOf(context).width < 600 ? 20 : 24,
+        24,
+      ),
       children: [
-        const Text(
-          'Salesmen and their assigned routes',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Each route stays active until it is finished, by the salesman or by you. New routes wait in a queue until then. Open Places & Routes to create or edit a named route and assign it.',
+        Text(
+          'Assignments stay active until you remove them. Open Places & Routes to create or edit a named route and assign it.',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 12),
         if (_salesmen.isEmpty)
           const Text('No salesman accounts were found.')
         else ...[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: InputDecorator(
-                decoration: const InputDecoration(labelText: 'Salesman'),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _salesmanFilterId,
-                    isExpanded: true,
-                    isDense: true,
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('All salesmen'),
-                      ),
-                      ..._salesmen.map(
-                        (salesman) => DropdownMenuItem(
-                          value: salesman['id'].toString(),
-                          child: Text(
-                            (salesman['name'] ?? 'Salesman').toString(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) => setState(() {
-                      _salesmanFilterId = value ?? '';
-                    }),
-                  ),
-                ),
-              ),
-            ),
+          Builder(
+            builder: (context) {
+              final names = <String, String>{'All salesmen': ''};
+              for (final salesman in _salesmen) {
+                var name = (salesman['name'] ?? 'Salesman').toString();
+                while (names.containsKey(name)) {
+                  name = '$name ';
+                }
+                names[name] = salesman['id'].toString();
+              }
+              final selected = names.entries
+                  .firstWhere(
+                    (entry) => entry.value == _salesmanFilterId,
+                    orElse: () => names.entries.first,
+                  )
+                  .key;
+              return SydexChoiceChips(
+                options: names.keys.toList(),
+                selected: selected,
+                onSelected: (name) =>
+                    setState(() => _salesmanFilterId = names[name] ?? ''),
+              );
+            },
           ),
           const SizedBox(height: 16),
           ..._salesmen
@@ -2638,15 +2410,32 @@ class _OwnerRouteManagementScreenState
                     break;
                   }
                 }
-                final assignedIds =
-                    _todayCustomerAssignments[salesmanId] ?? const <String>[];
+                // The salesman card must count only customers that are
+                // actually assigned to that salesman. Remove stale IDs and
+                // de-duplicate legacy assignment rows before displaying the
+                // count or list.
+                final knownCustomerIds = CustomerService.customers
+                    .map((customer) => customer.id)
+                    .toSet();
+                final assignedIds = <String>[];
+                for (final id
+                    in _todayCustomerAssignments[salesmanId] ??
+                        const <String>[]) {
+                  if (knownCustomerIds.contains(id) &&
+                      !assignedIds.contains(id)) {
+                    assignedIds.add(id);
+                  }
+                }
+                final queuedIds = <String>{
+                  ...?_queuedCustomerAssignments[salesmanId],
+                };
                 final customerSerialNumbers = {
                   for (var index = 0; index < assignedIds.length; index++)
                     assignedIds[index]: index + 1,
                 };
-                final subtitle = assignedIds.isEmpty
+                final subtitle = assignedIds.isEmpty && queuedIds.isEmpty
                     ? 'No active route assignment'
-                    : '${assignedRouteName == null ? 'Assigned customers' : 'Route: $assignedRouteName'}\n${assignedIds.length} selected customers';
+                    : '${assignedRouteName == null ? 'Assigned customers' : 'Route: $assignedRouteName'}\n${assignedIds.length} active customers${queuedIds.isEmpty ? '' : ' • ${queuedIds.length} next route queued'}';
                 // Customer IDs are the single source of truth for assignments.
                 final routeCustomers = CustomerService.customers.where((
                   customer,
@@ -2698,53 +2487,60 @@ class _OwnerRouteManagementScreenState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.person_outline),
+                        leading: SydexAvatar(
+                          (salesman['name'] ?? 'Salesman').toString(),
                         ),
                         title: Text(
                           (salesman['name'] ?? 'Salesman').toString(),
                         ),
-                        subtitle: Text(subtitle),
-                        trailing: assignedIds.isEmpty
-                            ? null
-                            : Wrap(
-                                spacing: 2,
-                                children: [
-                                  IconButton(
-                                    tooltip:
-                                        'Add customers to this and other salesman routes',
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _addCustomersToSalesman(
-                                            salesmanId: salesmanId,
-                                            salesmanName:
-                                                (salesman['name'] ?? 'Salesman')
-                                                    .toString(),
-                                          ),
-                                    icon: const Icon(
-                                      Icons.person_add_alt_1_outlined,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Print assigned customers',
-                                    onPressed: () => _printAssignedCustomers(
-                                      salesmanName:
-                                          (salesman['name'] ?? 'Salesman')
-                                              .toString(),
-                                      routeName: assignedRouteName ?? '',
-                                      customers: routeCustomers,
-                                    ),
-                                    icon: const Icon(Icons.print_outlined),
-                                  ),
-                                ],
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(subtitle),
+                            if (queuedIds.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              const SydexBadge(
+                                'Next route queued',
+                                tone: SydexTone.info,
                               ),
+                            ],
+                          ],
+                        ),
                       ),
                       if (assignedIds.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: OutlinedButton.icon(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                          child: _actionRow([
+                            _outlinedAction(
+                              icon: Icons.person_add_alt_1_outlined,
+                              label: 'Add',
+                              tooltip:
+                                  'Add customers to this and other salesman routes',
+                              onPressed: _saving
+                                  ? null
+                                  : () => _addCustomersToSalesman(
+                                      salesmanId: salesmanId,
+                                      salesmanName:
+                                          (salesman['name'] ?? 'Salesman')
+                                              .toString(),
+                                    ),
+                            ),
+                            _outlinedAction(
+                              icon: Icons.print_outlined,
+                              label: 'Print',
+                              tooltip: 'Print assigned customers',
+                              onPressed: () => _printAssignedCustomers(
+                                salesmanName: (salesman['name'] ?? 'Salesman')
+                                    .toString(),
+                                routeName: assignedRouteName ?? '',
+                                customers: routeCustomers,
+                              ),
+                            ),
+                            _outlinedAction(
+                              icon: Icons.delete_outline_rounded,
+                              label: 'Remove',
+                              tooltip: 'Remove active route assignment',
+                              danger: !_saving,
                               onPressed: _saving
                                   ? null
                                   : () => _removeTodayAssignment(
@@ -2753,10 +2549,8 @@ class _OwnerRouteManagementScreenState
                                           (salesman['name'] ?? 'Salesman')
                                               .toString(),
                                     ),
-                              icon: const Icon(Icons.flag_outlined),
-                              label: const Text('Finish route'),
                             ),
-                          ),
+                          ]),
                         ),
                       if (assignedIds.isEmpty)
                         const ListTile(
@@ -2847,9 +2641,13 @@ class _OwnerRouteManagementScreenState
                             _ => 'Pending',
                           };
                           final statusColor = switch (statusLabel) {
-                            'Visited' => const Color(0xFF27845B),
-                            'Refused today' => const Color(0xFFD64A55),
-                            _ => const Color(0xFFD58B28),
+                            'Visited' => Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                            'Refused today' => Theme.of(
+                              context,
+                            ).colorScheme.error,
+                            _ => Theme.of(context).colorScheme.tertiary,
                           };
                           final initials = customer.businessName
                               .trim()
@@ -2860,34 +2658,42 @@ class _OwnerRouteManagementScreenState
                               .join();
                           return ListTile(
                             contentPadding: const EdgeInsetsDirectional.only(
-                              start: 56,
+                              start: 16,
                               end: 16,
                             ),
-                            leading: CircleAvatar(
-                              child: Text(initials.isEmpty ? '?' : initials),
-                            ),
-                            title: Row(
+                            leading: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (serialNumber != null) ...[
-                                  Text(
-                                    '$serialNumber.',
+                                SizedBox(
+                                  width: 32,
+                                  child: Text(
+                                    serialNumber == null
+                                        ? ''
+                                        : '$serialNumber.',
+                                    textAlign: TextAlign.end,
                                     style: TextStyle(
                                       color: Theme.of(
                                         context,
                                       ).colorScheme.onSurfaceVariant,
                                       fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                ],
-                                Expanded(
+                                ),
+                                const SizedBox(width: 10),
+                                CircleAvatar(
                                   child: Text(
-                                    customer.businessName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    initials.isEmpty ? '?' : initials,
                                   ),
                                 ),
                               ],
+                            ),
+                            title: Text(
+                              customer.businessName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2914,24 +2720,7 @@ class _OwnerRouteManagementScreenState
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                if (otherSalesmen.isNotEmpty)
-                                  Text(
-                                    'Also assigned to: ${otherSalesmen.join(', ')}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.secondary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                  ),
-                              ],
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
+                                const SizedBox(height: 5),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
@@ -2950,6 +2739,24 @@ class _OwnerRouteManagementScreenState
                                     ),
                                   ),
                                 ),
+                                if (otherSalesmen.isNotEmpty)
+                                  Text(
+                                    'Also assigned to: ${otherSalesmen.join(', ')}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.secondary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
                                 IconButton(
                                   tooltip: 'Remove customer from this route',
                                   visualDensity: VisualDensity.compact,
@@ -2979,11 +2786,6 @@ class _OwnerRouteManagementScreenState
                           );
                         }),
                       ],
-                      _queuedRoutesSection(
-                        salesmanId: salesmanId,
-                        salesmanName: (salesman['name'] ?? 'Salesman')
-                            .toString(),
-                      ),
                     ],
                   ),
                 );
@@ -2994,94 +2796,93 @@ class _OwnerRouteManagementScreenState
   }
 
   Widget _buildMapPage() {
-    final points = _mapVisits
-        .map(
-          (visit) =>
-              LatLng(visit['latitude'] as double, visit['longitude'] as double),
-        )
-        .toList();
-    // Keep the empty state location-neutral; use the first real customer pin
-    // whenever coordinates are available.
-    final center = points.isEmpty ? const LatLng(0, 0) : points.first;
+    final colors = Theme.of(context).colorScheme;
+    final phone = MediaQuery.sizeOf(context).width < 600;
+    final route = _mapSalesmanId.isEmpty
+        ? const <String>[]
+        : (_todayCustomerAssignments[_mapSalesmanId] ?? const <String>[])
+              .toSet()
+              .toList();
+    final statuses =
+        _todayCustomerStatusesBySalesman[_mapSalesmanId] ??
+        const <String, String>{};
+    final stops = <CustomerStop>[];
+    for (final row in _mapVisits) {
+      final id = row['id'].toString();
+      final at = route.indexOf(id);
+      final stop = CustomerStop.fromRow(
+        row,
+        order: at < 0 ? null : at + 1,
+        status: _mapSalesmanId.isEmpty
+            ? row['status']?.toString() ?? ''
+            : statuses[id] ?? '',
+      );
+      if (stop != null) stops.add(stop);
+    }
+    final salesmanIds = {
+      for (final salesman in _salesmen) salesman['id'].toString(),
+    };
     return Padding(
-      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 20),
+      padding: EdgeInsets.fromLTRB(phone ? 20 : 24, 6, phone ? 20 : 24, 16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Visit Map',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: salesmanIds.contains(_mapSalesmanId)
+                      ? _mapSalesmanId
+                      : '',
+                  decoration: const InputDecoration(labelText: 'Show'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('All customers'),
+                    ),
+                    for (final salesman in _salesmen)
+                      DropdownMenuItem(
+                        value: salesman['id'].toString(),
+                        child: Text(
+                          '${salesman['name'] ?? 'Salesman'}’s route',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _mapSalesmanId = value ?? ''),
                 ),
               ),
-              Text('${_mapVisits.length} customers on map'),
-              IconButton(
-                tooltip: 'Refresh map',
-                onPressed: _loadMapVisits,
-                icon: const Icon(Icons.refresh),
+              const SizedBox(width: 14),
+              Text(
+                '${stops.length} of $_mapCustomerCount\non the map',
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCenter: center,
-                  initialZoom: points.isEmpty ? 2 : 11,
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.sydex.sydex',
-                  ),
-                  if (points.isNotEmpty)
-                    MarkerLayer(
-                      markers: _mapVisits.map((visit) {
-                        final rejected = visit['status'] == 'rejected';
-                        return Marker(
-                          point: LatLng(
-                            visit['latitude'] as double,
-                            visit['longitude'] as double,
-                          ),
-                          width: 42,
-                          height: 52,
-                          child: Tooltip(
-                            message:
-                                '${visit['business_name']} · ${visit['location']}${visit['status'] == '' ? '' : ' · ${rejected ? 'Refused today' : 'Visited today'}'}',
-                            child: Icon(
-                              Icons.location_on,
-                              size: 42,
-                              color: rejected
-                                  ? Colors.red
-                                  : Colors.green.shade700,
-                            ),
-                          ),
-                        );
-                      }).toList(),
+            child: CustomerMap(
+              key: ValueKey('$_mapSalesmanId-${stops.length}'),
+              stops: stops,
+              emptyMessage:
+                  'No customer locations are saved yet. A customer appears here after a payment, sale or refusal is recorded with location on.',
+              onOpenCustomer: (stop) {
+                for (final customer in CustomerService.customers) {
+                  if (customer.id != stop.id) continue;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CustomerDetailsScreen(customer: customer),
                     ),
-                  RichAttributionWidget(
-                    attributions: [
-                      TextSourceAttribution('© OpenStreetMap contributors'),
-                    ],
-                  ),
-                ],
-              ),
+                  );
+                  return;
+                }
+              },
             ),
           ),
           if (_mapVisitsLoading) const LinearProgressIndicator(),
-          const SizedBox(height: 8),
-          Text(
-            points.isEmpty
-                ? 'No customer coordinates are saved yet. When a salesman records a visit with location access, that position becomes the customer’s map location.'
-                : 'Showing each customer at their latest recorded visit location. Green means visited today; red means refused today.',
-          ),
         ],
       ),
     );

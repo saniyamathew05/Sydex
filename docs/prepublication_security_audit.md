@@ -1,7 +1,7 @@
-# Sydex pre-publication security audit
+# Horizon pre-publication security audit
 
 Audit date: 6 November 2026  
-Scope: Flutter client, checked-in Supabase migrations, and the connected Sydex Supabase project. This is an engineering audit, not legal advice or a compliance certification.
+Scope: Flutter client, checked-in Supabase migrations, and the connected Horizon Supabase project. This is an engineering audit, not legal advice or a compliance certification.
 
 ## Implemented safeguards
 

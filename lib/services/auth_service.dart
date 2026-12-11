@@ -3,19 +3,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'currency_formatter.dart';
+import 'login_connection.dart';
 
 class AuthService {
-  static const _oauthAttemptKey = 'sydex_google_oauth_attempt_at';
-  // Returns the secure Google sign-in and email confirmation response to the
-  // installed app. It must also be listed under Authentication > URL
-  // Configuration > Redirect URLs in Supabase.
+  static const _oauthAttemptKey = 'horizon_google_oauth_attempt_at';
+  // Keep the original registered callback during the app rename. The
+  // visible app name is Sydex; this URI only returns
+  // the secure OAuth response to the installed app.
   static const _nativeOAuthRedirectUri =
-      'io.sydex.app://login-callback';
+      'io.ledgerpro.ledgerpro://login-callback';
   static const _oauthAttemptLifetime = Duration(minutes: 10);
-
-  /// Role of the account signed in on this device. Salesmen stay signed in
-  /// across app restarts; owners are signed out when the app is closed.
-  static const _sessionRoleKey = 'sydex_session_role';
 
   static final SupabaseClient _supabase = Supabase.instance.client;
 
@@ -26,9 +23,8 @@ class AuthService {
     required String password,
   }) async {
     await clearPendingGoogleSignIn();
-    final response = await _supabase.auth.signInWithPassword(
-      email: email,
-      password: password,
+    final response = await LoginConnection.retry(
+      () => _supabase.auth.signInWithPassword(email: email, password: password),
     );
 
     if (response.user != null) {
@@ -83,11 +79,13 @@ class AuthService {
   }
 
   static Future<Map<String, dynamic>?> getProfile(String userId) async {
-    return _supabase
-        .from('profiles')
-        .select('name, role')
-        .eq('id', userId)
-        .maybeSingle();
+    return LoginConnection.retry(
+      () => _supabase
+          .from('profiles')
+          .select('name, role')
+          .eq('id', userId)
+          .maybeSingle(),
+    );
   }
 
   static Future<Map<String, dynamic>?> getCurrentUserProfile() async {
@@ -101,31 +99,12 @@ class AuthService {
   }
 
   static Future<void> clearOwnForceLogout() async {
-    await _supabase.rpc('clear_own_force_logout');
+    await LoginConnection.retry(() async {
+      await _supabase.rpc('clear_own_force_logout');
+    });
   }
-
-  static Future<void> rememberSessionRole(String role) async {
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_sessionRoleKey, role);
-  }
-
-  static Future<String?> sessionRole() async {
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getString(_sessionRoleKey);
-  }
-
-  static Future<void> clearSessionRole() async {
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.remove(_sessionRoleKey);
-  }
-
-  /// Salesmen keep their session when the app is closed or killed by the
-  /// phone in the background. Owners (and unknown sessions) do not.
-  static Future<bool> keepsSessionAfterClose() async =>
-      await sessionRole() == 'salesman';
 
   static Future<void> signOut() async {
-    await clearSessionRole();
     await clearPendingGoogleSignIn();
     await _supabase.auth.signOut();
   }
@@ -197,18 +176,15 @@ class AuthService {
 
     final companyName = metadata['company_name']?.toString().trim();
     final ownerName = metadata['name']?.toString().trim();
-    if (companyName == null ||
-        companyName.isEmpty ||
-        ownerName == null ||
-        ownerName.isEmpty) {
+    if (companyName == null || companyName.isEmpty) {
       return;
     }
 
-    await _supabase.rpc('register_company', params: {'p_name': companyName});
-    await _supabase.from('profiles').upsert({
-      'id': user.id,
-      'name': ownerName,
-      'role': 'owner',
-    });
+    // The server creates the company, the owner membership and the owner
+    // profile in one transaction. The client never writes its own role.
+    await _supabase.rpc(
+      'register_company',
+      params: {'p_name': companyName, 'p_owner_name': ownerName},
+    );
   }
 }

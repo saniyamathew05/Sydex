@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../widgets/sydex_ui.dart';
 
 /// Authenticator-app TOTP management. Secrets are held only while setup is open.
 class TwoFactorAuthScreen extends StatefulWidget {
@@ -36,17 +37,19 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
   Future<void> _load() async {
     try {
       final factors = await Supabase.instance.client.auth.mfa.listFactors();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _factors = factors.totp;
           _loading = false;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = 'Could not load two-factor authentication.';
           _loading = false;
         });
+      }
     }
   }
 
@@ -70,8 +73,9 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Could not start setup. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -104,11 +108,12 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
       });
       await _load();
     } on AuthException catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error =
               'That code could not be verified. Check the code and try again.',
         );
+      }
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -120,12 +125,15 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
-            padding: const EdgeInsets.all(20),
+            padding: sydexPageInsets(
+          MediaQuery.sizeOf(context).width,
+          maxWidth: 760,
+        ),
             children: [
               Text(
                 'Protect your account',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 8),
@@ -219,11 +227,12 @@ class _TotpQrPainter extends CustomPainter {
     final paint = Paint()..color = Colors.black;
     for (var row = 0; row < image.moduleCount; row++) {
       for (var col = 0; col < image.moduleCount; col++) {
-        if (image.isDark(row, col))
+        if (image.isDark(row, col)) {
           canvas.drawRect(
             Rect.fromLTWH(col * cell, row * cell, cell + .2, cell + .2),
             paint,
           );
+        }
       }
     }
   }

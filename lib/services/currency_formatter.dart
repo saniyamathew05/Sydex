@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class CurrencyFormatter {
   CurrencyFormatter._();
 
-  static const _preferenceKey = 'sydex_currency_code';
+  static const _preferenceKey = 'horizon_currency_code';
   static String _activeCurrencyCode = 'INR';
 
   static Future<void> load() async {
@@ -88,6 +88,9 @@ class CurrencyFormatter {
   static String customerBalance(num balance) => balance < 0
       ? 'Owed to customer: ${rupees(balance.abs())}'
       : 'Amount due: ${rupees(balance)}';
+
+  static String currentAmountDue(num balance) =>
+      'Current amount due: ${rupees(balance < 0 ? 0 : balance)}';
 
   /// Formats a ledger balance without displaying an unexplained negative.
   /// Negative balances represent customer credit/advance, not money due.

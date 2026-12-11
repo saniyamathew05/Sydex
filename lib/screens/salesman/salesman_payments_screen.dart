@@ -13,6 +13,10 @@ import '../../services/salesman_visit_service.dart';
 import '../../services/payment_receipt_share_service.dart';
 import '../../services/supabase_pagination.dart';
 import '../../models/customer.dart';
+import '../../theme/sydex_theme.dart';
+import '../../services/owner_display_settings.dart';
+import '../../widgets/root_back_guard.dart';
+import '../../widgets/sydex_ui.dart';
 
 class SalesmanPaymentsScreen extends StatefulWidget {
   const SalesmanPaymentsScreen({super.key});
@@ -25,7 +29,22 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   final SupabaseClient _supabase = Supabase.instance.client;
   final TextEditingController _searchController = TextEditingController();
 
-  List<Map<String, dynamic>> _payments = [];
+  List<Map<String, dynamic>> _allPayments = [];
+
+  bool get _showTeam => SalesmanDisplaySettings.show(SalesmanDisplaySettings.teamPayments);
+
+  /// The loaded entries, without the kinds the owner chose not to show.
+  List<Map<String, dynamic>> get _payments {
+    final showRefused = SalesmanDisplaySettings.show(SalesmanDisplaySettings.refused);
+    final me = _supabase.auth.currentUser?.id;
+    return _allPayments.where((payment) {
+      if (!showRefused &&
+          payment['entry_type']?.toString().toLowerCase() == 'refusal') {
+        return false;
+      }
+      return _showTeam || payment['user_id']?.toString() == me;
+    }).toList();
+  }
 
   bool _isLoading = true;
   String? _loadError;
@@ -33,7 +52,6 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   String _dateFilter = 'today';
   String _methodFilter = 'all';
   String _salesmanFilter = 'all';
-  bool _showFilters = false;
   DateTime? _selectedDate;
   DateTimeRange? _selectedDateRange;
   Set<String> _assignedCustomerIds = <String>{};
@@ -122,11 +140,17 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   void initState() {
     super.initState();
 
+    SalesmanDisplaySettings.values.addListener(_onDisplayChanged);
     _loadPayments();
+  }
+
+  void _onDisplayChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    SalesmanDisplaySettings.values.removeListener(_onDisplayChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -276,10 +300,20 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
         debugPrint('Could not load payment receiver names: $error');
       }
 
+      // Payment History is route-scoped. Once the salesman finishes a route,
+      // loadTodayCustomerIds() returns no active customers and this list is
+      // intentionally empty. Customer-specific history remains available from
+      // the customer details screen, which uses its own customer ID lookup.
+      final activeRouteCustomerIds = _assignedCustomerIds;
+      final routePayments = payments.where((payment) {
+        final customerId = payment['customer_id']?.toString();
+        return customerId != null && activeRouteCustomerIds.contains(customerId);
+      }).toList(growable: false);
+
       if (!mounted) return;
 
       setState(() {
-        _payments = payments;
+        _allPayments = routePayments;
         _loadError = null;
         _isLoading = false;
       });
@@ -361,15 +395,18 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
       phone: customer['phone']?.toString() ?? '',
     );
     try {
-      await PaymentReceiptShareService.shareLatest(
+      await PaymentReceiptShareService.send(
         context: context,
         customer: model,
+        paymentId: payment['id']?.toString(),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          content: Text(
+            'Could not send the receipt. ${PaymentReceiptShareService.errorText(error)}',
+          ),
         ),
       );
     }
@@ -440,8 +477,9 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
     if (_methodFilter == 'refused') {
       return payment['entry_type']?.toString().toLowerCase() == 'refusal';
     }
-    if (payment['entry_type']?.toString().toLowerCase() == 'refusal')
+    if (payment['entry_type']?.toString().toLowerCase() == 'refusal') {
       return false;
+    }
     final method = payment['payment_method']
         ?.toString()
         .trim()
@@ -531,35 +569,36 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Payments Received',
-
-          style: TextStyle(fontWeight: FontWeight.w700),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: _loadPayments,
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _buildContent(),
         ),
-
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-
-            onPressed: _isLoading ? null : _loadPayments,
-
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-
-          const SizedBox(width: 4),
-        ],
-      ),
-
-      body: RefreshIndicator(
-        onRefresh: _loadPayments,
-
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : _buildContent(),
       ),
     );
   }
+
+  Widget _header() => SydexScreenHeader(
+    eyebrow: 'All payments received',
+    title: 'Payments',
+    leading: sydexCanGoBack(context)
+        ? SydexIconButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          )
+        : null,
+    actions: [
+      SydexIconButton(
+        icon: Icons.refresh_rounded,
+        tooltip: 'Refresh',
+        onPressed: _isLoading ? null : _loadPayments,
+      ),
+    ],
+  );
 
   Widget _buildContent() {
     if (_payments.isEmpty) {
@@ -569,7 +608,8 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
         padding: const EdgeInsets.all(20),
 
         children: [
-          const SizedBox(height: 90),
+          _header(),
+          const SizedBox(height: 70),
 
           if (_loadError != null) ...[
             Text(
@@ -589,12 +629,15 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
     }
 
     final payments = _filteredPayments;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
-
+    return SydexPageList(
+      maxWidth: 960,
+      top: 14,
+      bottom: 30,
       children: [
+        _header(),
+
+        const SizedBox(height: 16),
+
         _buildSummaryHeader(),
 
         const SizedBox(height: 20),
@@ -605,16 +648,12 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
 
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Team Payment History',
-
-                style: TextStyle(
-                  fontSize: 21,
-
-                  fontWeight: FontWeight.w800,
-
-                  letterSpacing: -0.3,
+                _showTeam ? 'Team payment history' : 'My payment history',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -668,115 +707,129 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   }
 
   Widget _buildFilters() {
+    final dateOptions = <String, String>{
+      'Today': 'today',
+      'This week': 'week',
+      'This month': 'month',
+      'All dates': 'all',
+      _dateRangeFilterLabel: 'date',
+    };
+    const methodOptions = <String, String>{
+      'All methods': 'all',
+      'Cash': 'cash',
+      'Cheque': 'cheque',
+      'NEFT': 'neft',
+      'GPay / Online': 'gpay',
+      'Refused': 'refused',
+    };
+    final salesmanOptions = <String, String>{'All salesmen': 'all'};
+    for (final entry in _salesmanOptions.entries) {
+      var label = entry.value;
+      while (salesmanOptions.containsKey(label)) {
+        label = '$label ';
+      }
+      salesmanOptions[label] = entry.key;
+    }
+    String labelFor(Map<String, String> options, String value) => options
+        .entries
+        .firstWhere(
+          (entry) => entry.value == value,
+          orElse: () => options.entries.first,
+        )
+        .key;
+    final filtered =
+        _dateFilter != 'today' ||
+        _methodFilter != 'all' ||
+        _salesmanFilter != 'all' ||
+        _searchQuery.isNotEmpty;
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                decoration: InputDecoration(
-                  labelText: 'Search team payments',
-                  hintText: 'Customer, location, method, or note',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                          icon: const Icon(Icons.clear_rounded),
-                        ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: () => setState(() => _showFilters = !_showFilters),
-              icon: Icon(
-                _showFilters
-                    ? Icons.filter_alt_off_rounded
-                    : Icons.filter_alt_rounded,
-              ),
-              label: Text(_showFilters ? 'Hide' : 'Filters'),
-            ),
-          ],
+        TextField(
+          controller: _searchController,
+          onChanged: (value) => setState(() => _searchQuery = value),
+          decoration: InputDecoration(
+            hintText: 'Customer, location, method, or note',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _searchQuery.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                    icon: const Icon(Icons.clear_rounded),
+                  ),
+          ),
         ),
-        if (_showFilters) ...[
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            value: _dateFilter,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Date'),
-            items: [
-              const DropdownMenuItem(value: 'today', child: Text('Today')),
-              const DropdownMenuItem(value: 'all', child: Text('All dates')),
-              const DropdownMenuItem(value: 'week', child: Text('This week')),
-              const DropdownMenuItem(value: 'month', child: Text('This month')),
-              DropdownMenuItem(
-                value: 'date',
-                child: Text(_dateRangeFilterLabel),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final dropdowns = [
+              SydexFilterDropdown(
+                label: 'Date',
+                options: dateOptions.keys.toList(),
+                selected: labelFor(dateOptions, _dateFilter),
+                onSelected: (label) {
+                  final value = dateOptions[label]!;
+                  if (value == 'date') {
+                    _chooseDate();
+                  } else {
+                    setState(() {
+                      _dateFilter = value;
+                      _selectedDate = null;
+                      _selectedDateRange = null;
+                    });
+                  }
+                },
               ),
-            ],
-            onChanged: (value) {
-              if (value == null) return;
-              if (value == 'date') {
-                _chooseDate();
-              } else {
-                setState(() {
-                  _dateFilter = value;
-                  _selectedDate = null;
-                  _selectedDateRange = null;
-                });
-              }
-            },
-          ),
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            value: _methodFilter,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Method'),
-            items: const [
-              DropdownMenuItem(value: 'all', child: Text('All methods')),
-              DropdownMenuItem(value: 'cash', child: Text('Cash')),
-              DropdownMenuItem(value: 'cheque', child: Text('Cheque')),
-              DropdownMenuItem(value: 'neft', child: Text('NEFT')),
-              DropdownMenuItem(value: 'gpay', child: Text('GPay / Online')),
-              DropdownMenuItem(value: 'refused', child: Text('Refused')),
-            ],
-            onChanged: (value) =>
-                setState(() => _methodFilter = value ?? 'all'),
-          ),
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            value: _salesmanFilter,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Salesman'),
-            items: [
-              const DropdownMenuItem(value: 'all', child: Text('All salesmen')),
-              ..._salesmanOptions.entries.map(
-                (entry) => DropdownMenuItem(
-                  value: entry.key,
-                  child: Text(entry.value, overflow: TextOverflow.ellipsis),
+              SydexFilterDropdown(
+                label: 'Payment method',
+                options: methodOptions.keys.toList(),
+                selected: labelFor(methodOptions, _methodFilter),
+                onSelected: (label) =>
+                    setState(() => _methodFilter = methodOptions[label]!),
+              ),
+              if (salesmanOptions.length > 2)
+                SydexFilterDropdown(
+                  label: 'Salesman',
+                  options: salesmanOptions.keys.toList(),
+                  selected: labelFor(salesmanOptions, _salesmanFilter),
+                  onSelected: (label) =>
+                      setState(() => _salesmanFilter = salesmanOptions[label]!),
                 ),
-              ),
-            ],
-            onChanged: (value) =>
-                setState(() => _salesmanFilter = value ?? 'all'),
-          ),
-          const SizedBox(height: 10),
+            ];
+            final perRow = constraints.maxWidth >= 620
+                ? dropdowns.length
+                : 2;
+            final width =
+                (constraints.maxWidth - 10 * (perRow - 1)) / perRow;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final (index, dropdown) in dropdowns.indexed)
+                  SizedBox(
+                    // A dropdown alone on the last line fills it.
+                    width: perRow == 2 && index == 2
+                        ? constraints.maxWidth
+                        : width - .01,
+                    child: dropdown,
+                  ),
+              ],
+            );
+          },
+        ),
+        if (filtered)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: TextButton(
               onPressed: _resetFilters,
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: const Text('Reset filters'),
+              child: const Text('Reset filters'),
             ),
           ),
-        ],
       ],
     );
   }
@@ -796,7 +849,7 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
         ? 'All payment methods'
         : _formatPaymentMethod(_methodFilter);
     final summaryTitle = _methodFilter == 'all'
-        ? 'Team Total • $_selectedPeriodLabel'
+        ? '${_showTeam ? 'Team' : 'My'} total • $_selectedPeriodLabel'
         : '$methodLabel Total • $_selectedPeriodLabel';
 
     return Container(
@@ -805,31 +858,10 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
       padding: const EdgeInsets.all(22),
 
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-
-          end: Alignment.bottomRight,
-
-          colors: [
-            Theme.of(context).colorScheme.primary,
-
-            Theme.of(context).colorScheme.primary.withValues(alpha: 0.82),
-          ],
-        ),
+        color: SydexColors.hero(context),
 
         borderRadius: BorderRadius.circular(24),
 
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(
-              context,
-            ).colorScheme.primary.withValues(alpha: 0.20),
-
-            blurRadius: 22,
-
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
 
       child: Column(
@@ -885,7 +917,7 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 32,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: -0.7,
                 ),
               ),
@@ -895,7 +927,9 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
           const SizedBox(height: 5),
 
           Text(
-            'Combined total received by both salesmen',
+            _showTeam
+                ? 'Combined total received by all salesmen'
+                : 'Total you received',
 
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.76),
@@ -941,13 +975,13 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
       return Container(
         margin: const EdgeInsets.only(bottom: 11),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.errorContainer,
+          color: SydexColors.refusedTint(context),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: error),
+          border: Border.all(color: SydexColors.refused(context)),
         ),
         child: ListTile(
           leading: CircleAvatar(
-            backgroundColor: error,
+            backgroundColor: SydexColors.refused(context),
             child: Icon(
               Icons.block_outlined,
               color: Theme.of(context).colorScheme.onError,
@@ -955,12 +989,15 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
           ),
           title: Text(
             customerName,
-            style: TextStyle(fontWeight: FontWeight.w800, color: error),
+            style: TextStyle(fontWeight: FontWeight.w600, color: error),
           ),
-          subtitle: Text('Payment refused • ${_formatDate(date)}\n$note'),
+          subtitle: Text(
+            'Payment refused • ${_formatDate(date)}\n$note\n'
+            '${CurrencyFormatter.currentAmountDue(TransactionService.getCustomerBalance(payment['customer_id']?.toString() ?? ''))}',
+          ),
           trailing: Text(
             'Refused',
-            style: TextStyle(fontWeight: FontWeight.w800, color: error),
+            style: TextStyle(fontWeight: FontWeight.w600, color: error),
           ),
         ),
       );
@@ -1074,7 +1111,7 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
                       overflow: TextOverflow.ellipsis,
 
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
 
                         fontSize: 15,
                       ),
@@ -1187,8 +1224,8 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
                         maxLines: 1,
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.green.shade700,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
@@ -1197,14 +1234,14 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          tooltip: 'Share receipt',
+                          tooltip: 'Send receipt on WhatsApp',
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                           onPressed: () => _shareReceipt(payment),
                           icon: Icon(
-                            Icons.share_outlined,
-                            size: 17,
+                            Icons.receipt_long_outlined,
+                            size: 18,
                             color: Theme.of(context).colorScheme.primary,
                           ),
                         ),
@@ -1286,7 +1323,7 @@ class _SummaryMetric extends StatelessWidget {
 
               fontSize: 16,
 
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -1350,7 +1387,7 @@ class _EmptyPaymentsState extends StatelessWidget {
 
             textAlign: TextAlign.center,
 
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
 
           const SizedBox(height: 7),
@@ -1574,17 +1611,17 @@ class _SalesmanPaymentDetailsScreenState
                   padding: const EdgeInsets.all(13),
 
                   decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.12),
 
                     shape: BoxShape.circle,
                   ),
 
-                  child: const Icon(
+                  child: Icon(
                     Icons.check_circle_rounded,
 
                     size: 46,
 
-                    color: Colors.green,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
 
@@ -1595,7 +1632,7 @@ class _SalesmanPaymentDetailsScreenState
 
                   textAlign: TextAlign.center,
 
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
                 ),
 
                 const SizedBox(height: 6),
@@ -1622,19 +1659,7 @@ class _SalesmanPaymentDetailsScreenState
             padding: const EdgeInsets.all(24),
 
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-
-                end: Alignment.bottomRight,
-
-                colors: [
-                  Theme.of(context).colorScheme.primaryContainer,
-
-                  Theme.of(
-                    context,
-                  ).colorScheme.primaryContainer.withValues(alpha: 0.65),
-                ],
-              ),
+              color: Theme.of(context).colorScheme.primaryContainer,
 
               borderRadius: BorderRadius.circular(22),
             ),
@@ -1654,14 +1679,14 @@ class _SalesmanPaymentDetailsScreenState
                 const SizedBox(height: 6),
 
                 Text(
-                  '${CurrencyFormatter.rupees(amountReceived)}',
+                  CurrencyFormatter.rupees(amountReceived),
 
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onPrimaryContainer,
 
                     fontSize: 34,
 
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
 
                     letterSpacing: -0.8,
                   ),
@@ -1699,8 +1724,11 @@ class _SalesmanPaymentDetailsScreenState
 
               _InfoRow(label: 'Payment method', value: paymentMethod),
 
-              if (paymentMethodNote.isNotEmpty)
-                _InfoRow(label: 'Method note', value: paymentMethodNote),
+              if (PaymentMethodBreakdown.noteText(paymentMethodNote).isNotEmpty)
+                _InfoRow(
+                  label: 'Method note',
+                  value: PaymentMethodBreakdown.noteText(paymentMethodNote),
+                ),
 
               _InfoRow(
                 label: 'Old balance',
@@ -1711,20 +1739,20 @@ class _SalesmanPaymentDetailsScreenState
               _InfoRow(
                 label: 'Settlement',
 
-                value: '${CurrencyFormatter.rupees(settlementAmount)}',
+                value: CurrencyFormatter.rupees(settlementAmount),
               ),
 
               if (discount > 0)
                 _InfoRow(
                   label: 'Discount',
 
-                  value: '${CurrencyFormatter.rupees(discount)}',
+                  value: CurrencyFormatter.rupees(discount),
                 ),
 
               _InfoRow(
                 label: 'Amount received',
 
-                value: '${CurrencyFormatter.rupees(amountReceived)}',
+                value: CurrencyFormatter.rupees(amountReceived),
               ),
 
               _InfoRow(
@@ -1733,7 +1761,7 @@ class _SalesmanPaymentDetailsScreenState
                 value: CurrencyFormatter.balanceAfter(remainingBalance),
 
                 valueColor: remainingBalance == 0
-                    ? Colors.green.shade700
+                    ? Theme.of(context).colorScheme.onSurfaceVariant
                     : null,
               ),
             ],
@@ -1899,7 +1927,7 @@ class _InfoCard extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 16,
 
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

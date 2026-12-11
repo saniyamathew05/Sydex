@@ -1,6 +1,16 @@
 import 'dart:async';
 
+// Optional legacy dashboard cards remain available for older saved layouts.
+// ignore_for_file: unused_element, unused_element_parameter, dead_code, unused_local_variable
 import 'package:flutter/material.dart';
+import '../../widgets/desktop_workspace.dart';
+import '../../services/owner_display_settings.dart';
+import '../../services/profile_store.dart';
+import '../../services/session_policy.dart';
+import '../../widgets/profile_avatar.dart';
+import '../../widgets/root_back_guard.dart';
+import '../settings/profile_screen.dart';
+import '../../widgets/sydex_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -14,17 +24,14 @@ import '../payments/payment_screen.dart';
 import 'salesman_customer_screen.dart';
 
 import 'salesman_payments_screen.dart';
+import 'salesman_route_map_screen.dart';
 
 import '../../services/customer_service.dart';
 
 import '../../services/transaction_service.dart';
 import '../../services/currency_formatter.dart';
-import '../../theme/sydex_tokens.dart';
 
-import '../../services/auth_service.dart';
 import '../../services/salesman_visit_service.dart';
-import '../../services/tutorial_service.dart';
-import '../settings/tutorial_screen.dart';
 
 import '../settings/settings_screen.dart';
 
@@ -37,7 +44,8 @@ class SalesmanHome extends StatefulWidget {
   State<SalesmanHome> createState() => _SalesmanHomeState();
 }
 
-class _SalesmanHomeState extends State<SalesmanHome> {
+class _SalesmanHomeState extends State<SalesmanHome>
+    with WidgetsBindingObserver {
   final TextEditingController searchController = TextEditingController();
 
   final SupabaseClient supabase = Supabase.instance.client;
@@ -47,6 +55,9 @@ class _SalesmanHomeState extends State<SalesmanHome> {
   String customerStatusFilter = 'All';
 
   bool isLoading = true;
+  bool _loadRunning = false;
+  bool _reloadRequested = false;
+  String? _routeLoadError;
 
   List<String> selectedRouteLocations = <String>[];
   List<String> selectedRouteCustomerIds = <String>[];
@@ -63,18 +74,46 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
   bool _forcedLogoutInProgress = false;
 
+  String get _userName => ProfileStore.name.value ?? widget.userName;
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() {
+      if (selectedIndex == 3 && !_showMap) selectedIndex = 0;
+    });
+  }
+
+  bool get _showMap => SalesmanDisplaySettings.show(SalesmanDisplaySettings.map);
+
+  /// Opens the page chosen in My profile, unless already moved elsewhere.
+  Future<void> _openStartPage() async {
+    await ProfileStore.loadUser();
+    final page = ProfileStore.startPage.value;
+    if (!mounted || page == 0 || selectedIndex != 0) return;
+    if (page == 3 && !_showMap) return;
+    setState(() => selectedIndex = page.clamp(0, 3));
+  }
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _showTutorialIfNeeded(),
-    );
-
+    SessionPolicy.signsOutWhenIdle = false;
+    WidgetsBinding.instance.addObserver(this);
+    ProfileStore.name.addListener(_refresh);
+    SalesmanDisplaySettings.values.addListener(_refresh);
+    _openStartPage();
     _loadData();
 
     _startPresenceMonitoring();
 
     _startForceLogoutListener();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_forcedLogoutInProgress) {
+      _loadData();
+    }
   }
 
   void _startPresenceMonitoring() {
@@ -130,7 +169,6 @@ class _SalesmanHomeState extends State<SalesmanHome> {
     _presenceTimer?.cancel();
 
     try {
-      await AuthService.clearSessionRole();
       await supabase.auth.signOut();
     } catch (_) {
       // Continue to the login screen even if sign-out reports an error.
@@ -172,20 +210,30 @@ class _SalesmanHomeState extends State<SalesmanHome> {
   }
 
   Future<void> _loadData() async {
+    if (_loadRunning) {
+      _reloadRequested = true;
+      return;
+    }
+    _loadRunning = true;
     if (mounted) {
       setState(() {
         isLoading = true;
       });
     }
 
+    SalesmanDisplaySettings.load();
     await CustomerService.loadCustomers();
-
     await TransactionService.loadTransactions();
 
     try {
-      selectedRouteLocations = await SalesmanVisitService.loadTodayRoute();
-      selectedRouteCustomerIds =
+      final locations = await SalesmanVisitService.loadTodayRoute();
+      final customerIds =
           await SalesmanVisitService.loadTodayCustomerIdsInOrder();
+      selectedRouteLocations = locations;
+      selectedRouteCustomerIds = customerIds;
+      _routeLoadError = CustomerService.errorMessage == null
+          ? null
+          : 'Could not refresh customers. Pull down to retry.';
       try {
         selectedRouteName =
             await SalesmanVisitService.loadRouteNameForCustomerIds(
@@ -199,6 +247,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
       todaysCustomerStatuses = await SalesmanVisitService.loadTodayStatuses();
     } catch (error) {
+      _routeLoadError = 'Could not refresh your route. Pull down to retry.';
       debugPrint('Could not load route/status data: $error');
     }
 
@@ -220,11 +269,16 @@ class _SalesmanHomeState extends State<SalesmanHome> {
       }
     }
 
+    _loadRunning = false;
     if (!mounted) return;
 
     setState(() {
       isLoading = false;
     });
+    if (_reloadRequested) {
+      _reloadRequested = false;
+      unawaited(_loadData());
+    }
   }
 
   List<Customer> get routeCustomers {
@@ -378,7 +432,11 @@ class _SalesmanHomeState extends State<SalesmanHome> {
   Future<void> _startRoute() async {
     try {
       final assigned = await SalesmanVisitService.loadTodayRoute();
-      if (assigned.isEmpty) {
+      final assignedCustomerIds =
+          await SalesmanVisitService.loadTodayCustomerIdsInOrder();
+      // Customer IDs are the authoritative assignment. Locations are optional
+      // display metadata and may be empty for customers without an address.
+      if (assigned.isEmpty && assignedCustomerIds.isEmpty) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -387,9 +445,6 @@ class _SalesmanHomeState extends State<SalesmanHome> {
         );
         return;
       }
-
-      final assignedCustomerIds =
-          await SalesmanVisitService.loadTodayCustomerIdsInOrder();
       String? routeName;
       try {
         routeName = await SalesmanVisitService.loadRouteNameForCustomerIds(
@@ -420,7 +475,6 @@ class _SalesmanHomeState extends State<SalesmanHome> {
     // The visible list can be empty after every assigned customer is settled,
     // but the saved assignment still needs to be finishable so a queued route
     // can activate.
-    if (selectedRouteCustomerIds.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -447,6 +501,12 @@ class _SalesmanHomeState extends State<SalesmanHome> {
       if (!mounted) return;
       await _loadData();
       if (!mounted) return;
+      if (outcome == 'next_route_activated' &&
+          selectedRouteCustomerIds.isNotEmpty) {
+        // Make the newly activated queued route visible immediately instead of
+        // leaving the salesman on the dashboard with the old route context.
+        setState(() => selectedIndex = 1);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -459,8 +519,10 @@ class _SalesmanHomeState extends State<SalesmanHome> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not finish the route. Please try again.'),
+        SnackBar(
+          content: Text(
+            'Could not finish the route: ${error is PostgrestException ? error.message : error}',
+          ),
         ),
       );
     }
@@ -535,7 +597,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
       MaterialPageRoute(
         builder: (_) =>
-            SettingsScreen(role: 'salesman', userName: widget.userName),
+            SettingsScreen(role: 'salesman', userName: _userName),
       ),
     );
   }
@@ -628,7 +690,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(qrLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text(qrLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
             if (upi.isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -700,7 +762,6 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
     if (shouldLogout != true) return;
 
-    await AuthService.clearSessionRole();
     await supabase.auth.signOut();
 
     if (!mounted) return;
@@ -738,249 +799,339 @@ class _SalesmanHomeState extends State<SalesmanHome> {
         )
         .take(4)
         .toList(growable: false);
-    final green = colors.primary;
-    final emerald = colors.primary;
-    final ink = Theme.of(context).colorScheme.onSurface;
+    final progress = route.isEmpty ? 0.0 : visited / route.length;
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final now = DateTime.now();
+    final today = '${weekdays[now.weekday - 1]}, ${now.day} ${months[now.month - 1]}';
+    final heroMuted = Colors.white.withValues(alpha: .62);
+
+    var revealIndex = 0;
+    Widget reveal(Widget child) =>
+        SydexReveal(index: revealIndex++, child: child);
 
     return RefreshIndicator(
       onRefresh: _loadData,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: SydexPageList(
+        maxWidth: 1080,
         children: [
-          Row(
-            children: [
-              Expanded(
+          reveal(
+            SydexScreenHeader(
+              large: false,
+              leading: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ProfileScreen(userName: _userName, role: 'salesman'),
+                  ),
+                ),
+                child: ProfileAvatar(_userName, size: 44),
+              ),
+              eyebrow: today,
+              title: '${_getGreeting()}, $_userName',
+              actions: [
+                const ThemeToggleButton(),
+                SydexIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: 'Refresh data',
+                  onPressed: isLoading ? null : _loadData,
+                ),
+                SydexIconButton(
+                  icon: Icons.settings_outlined,
+                  tooltip: 'Settings',
+                  onPressed: _openSettings,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          SydexTwoColumn(
+            primary: [
+          reveal(
+              SydexHeroCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _getGreeting(),
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SydexEyebrow(
+                            'Today’s route',
+                            color: heroMuted,
+                          ),
+                        ),
+                        if ((selectedRouteName ?? '').isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: .1),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              selectedRouteName!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$pending',
+                            style: const TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -.8,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '  customers remaining',
+                            style: TextStyle(fontSize: 15, color: heroMuted),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.userName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 26,
-                        height: 1.15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -.8,
-                        color: ink,
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: progress),
+                        duration: const Duration(milliseconds: 700),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, value, _) => LinearProgressIndicator(
+                          value: value,
+                          minHeight: 4,
+                          backgroundColor: Colors.white.withValues(alpha: .18),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _routeLoadError ??
+                                (route.isEmpty
+                                    ? 'No customers are assigned today.'
+                                    : '$visited visited'),
+                            style: TextStyle(fontSize: 12, color: heroMuted),
+                          ),
+                        ),
+                        Text(
+                          '${route.length} stops',
+                          style: TextStyle(fontSize: 12, color: heroMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => setState(() => selectedIndex = 1),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: const Color(0xFF141414),
+                              minimumSize: const Size(0, 42),
+                            ),
+                            child: const Text('Open route'),
+                          ),
+                        ),
+                        if (selectedRouteCustomerIds.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _finishRoute,
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: .3),
+                                ),
+                                minimumSize: const Size(0, 42),
+                              ),
+                              child: const Text('Finish route'),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
               ),
-              CircleAvatar(
-                radius: 21,
-                backgroundColor: colors.primaryContainer,
-                foregroundColor: colors.onPrimaryContainer,
-                child: Text(
-                  _getInitials(widget.userName),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          _SalesmanCollectionHero(
-            collected: CurrencyFormatter.rupees(collectedToday),
-            payments: paymentCount,
-            toCollect: CurrencyFormatter.rupees(pendingCollection),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _SalesmanStatusCard(
-                  icon: Icons.check_circle_outline_rounded,
-                  label: 'Visits completed',
-                  value: '$visited',
-                  color: ink,
-                  background: colors.surface,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SalesmanStatusCard(
-                  icon: Icons.schedule_rounded,
-                  label: 'Visits pending',
-                  value: '$pending',
-                  color: pending > 0 ? SydexTokens.warning : ink,
-                  background: colors.surface,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
-              border: Border.all(color: colors.outlineVariant),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 12),
+          reveal(
+              SydexAutoGrid(
+                minItemWidth: 150,
+                itemHeight: 104,
+                maxColumns: 4,
+                children: [
+                  if (SalesmanDisplaySettings.show(SalesmanDisplaySettings.collected))
+                    SydexStatTile(
+                      label: 'Collected today',
+                      value: CurrencyFormatter.rupees(collectedToday),
+                    ),
+                  SydexStatTile(
+                    label: 'Payments received',
+                    value: '$paymentCount',
+                    footnote: noPayment > 0 ? '$noPayment refused today' : null,
+                  ),
+                  SydexStatTile(
+                    label: 'Visits completed',
+                    value: '$visited',
+                    footnote: '$paid paid',
+                  ),
+                  SydexStatTile(
+                    label: 'Pending visits',
+                    value: '$pending',
+                    footnote: SalesmanDisplaySettings.show(SalesmanDisplaySettings.collected)
+                        ? 'To collect ${CurrencyFormatter.rupees(pendingCollection)}'
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            ],
+            secondary: [
+          if (SalesmanDisplaySettings.show(SalesmanDisplaySettings.qr)) ...[
+          reveal(
+              SydexCard(
+                onTap: _showPaymentQr,
+                padding: const EdgeInsets.all(14),
+                child: Row(
                   children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        Icons.qr_code_2_rounded,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          const Text(
+                            'Receive payment by QR',
+                            style: TextStyle(fontWeight: FontWeight.w500),
+                          ),
                           Text(
-                            'Today’s route',
+                            'UPI or net banking',
                             style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
+                              fontSize: 12,
                               color: colors.onSurfaceVariant,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          // The name of the route the owner assigned, e.g.
-                          // "Western line", with its areas underneath.
-                          Text(
-                            (selectedRouteName?.trim().isNotEmpty ?? false)
-                                ? selectedRouteName!.trim()
-                                : selectedRouteLocations.isEmpty
-                                ? 'No route assigned yet'
-                                : 'Assigned route',
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          ],
+          if (SalesmanDisplaySettings.show(SalesmanDisplaySettings.recentPayments))
+          reveal(
+              SydexSection(
+                title: 'Recent payments',
+                actionLabel: 'See all',
+                onAction: _openPayments,
+                child: recentPayments.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: Text(
+                            'No payments received yet',
                             style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -.4,
-                              color: colors.onSurface,
+                              color: colors.onSurfaceVariant,
+                              fontSize: 12,
                             ),
                           ),
-                          if (selectedRouteLocations.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              selectedRouteLocations.join(', '),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    : Column(
+                        children: [
+                          for (var i = 0; i < recentPayments.length; i++) ...[
+                            if (i > 0)
+                              Divider(height: 1, color: colors.outlineVariant),
+                            InkWell(
+                              onTap: _openPayments,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            recentPayments[i].customerName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          Text(
+                                            _formatDate(
+                                              recentPayments[i].transactionDate,
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      CurrencyFormatter.rupees(
+                                        recentPayments[i].actualAmountReceived,
+                                      ),
+                                      style: TextStyle(
+                                        color: colors.secondary,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '$visited of ${route.length} visited',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: route.isEmpty ? 0 : visited / route.length,
-                    minHeight: 6,
-                    backgroundColor: colors.surfaceContainerHighest,
-                    valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  route.isEmpty
-                      ? 'No customers are assigned today.'
-                      : pending == 0
-                      ? 'Every customer on today’s route has been visited.'
-                      : '$pending customers remaining',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                if (selectedRouteCustomerIds.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _finishRoute,
-                      icon: const Icon(Icons.check_circle_outline_rounded),
-                      label: const Text('Finish route'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (noPayment > 0) ...[
-            const SizedBox(height: 10),
-            Text(
-              '$noPayment refused today, $paid payments recorded',
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12.5),
-            ),
-          ],
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Recent payments',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.3,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
               ),
-              TextButton(
-                onPressed: _openPayments,
-                child: Text(
-                  'View all',
-                  style: TextStyle(
-                    color: green,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+            ),
             ],
           ),
-          if (recentPayments.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  'No payments received yet',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            )
-          else
-            ...recentPayments.map(
-              (transaction) => _PaymentPreviewCard(
-                customerName: transaction.customerName,
-                amount: transaction.actualAmountReceived,
-                date: _formatDate(transaction.transactionDate),
-                onTap: _openPayments,
-              ),
-            ),
         ],
       ),
     );
@@ -988,354 +1139,222 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
   Widget _buildCustomersTab() {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ink = colors.onSurface;
     final filters = ['All', 'Pending', 'Visited'];
+    final labels = {for (final f in filters) '$f (${_statusCount(f)})': f};
+    final selectedLabel = labels.entries
+        .firstWhere(
+          (entry) => entry.value == customerStatusFilter,
+          orElse: () => labels.entries.first,
+        )
+        .key;
 
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Back to home',
-                  onPressed: () => setState(() => selectedIndex = 0),
-                  icon: const Icon(Icons.arrow_back_rounded, size: 21),
-                  visualDensity: VisualDensity.compact,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    "Today's Customers",
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.45,
-                      color: ink,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          child: SydexScreenHeader(
+            eyebrow: [
+              if ((selectedRouteName ?? '').isNotEmpty) selectedRouteName!,
+              '${routeCustomers.length} stops',
+            ].join(' · '),
+            title: 'My route',
+            actions: [
+              SydexIconButton(
+                icon: Icons.refresh_rounded,
+                tooltip: 'Refresh route',
+                onPressed: isLoading ? null : _loadData,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: TextField(
+            controller: searchController,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search customer...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        searchController.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ),
-                ),
-              ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-            child: TextField(
-              controller: searchController,
-              onChanged: (_) => setState(() {}),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Search customer...',
-                hintStyle: TextStyle(
-                  fontSize: 13,
-                  color: colors.onSurfaceVariant,
-                ),
-                prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                prefixIconConstraints: const BoxConstraints(minWidth: 40),
-                suffixIcon: searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        onPressed: () {
-                          searchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close_rounded, size: 18),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: SydexChoiceChips(
+            options: labels.keys.toList(),
+            selected: selectedLabel,
+            onSelected: (label) =>
+                setState(() => customerStatusFilter = labels[label] ?? 'All'),
+          ),
+        ),
+        Expanded(
+          child: filteredCustomers.isEmpty
+              ? RefreshIndicator(
+                  onRefresh: _loadData,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(top: 65),
+                    children: [
+                      Icon(
+                        Icons.people_outline_rounded,
+                        size: 42,
+                        color: colors.onSurfaceVariant,
                       ),
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 12,
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Text(
+                          searchController.text.trim().isNotEmpty
+                              ? 'No matching customers'
+                              : 'No customers in this filter',
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadData,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+                    children: [
+                      SydexCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Column(
+                          children: [
+                            for (
+                              var index = 0;
+                              index < filteredCustomers.length;
+                              index++
+                            ) ...[
+                              if (index > 0)
+                                Divider(
+                                  height: 1,
+                                  color: colors.outlineVariant,
+                                ),
+                              _routeRow(filteredCustomers[index]),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                filled: true,
-                fillColor: colors.surfaceContainerHigh,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: BorderSide(color: colors.outlineVariant),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: BorderSide(color: colors.outlineVariant),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(13),
-                  borderSide: BorderSide(color: colors.primary, width: 1.2),
+        ),
+      ],
+        ),
+      ),
+    );
+  }
+
+  Widget _routeRow(Customer customer) {
+    final colors = Theme.of(context).colorScheme;
+    final status = _statusLabel(customer);
+    final tone = switch (status) {
+      'Visited' => SydexTone.positive,
+      'Refused today' => SydexTone.negative,
+      _ => SydexTone.pending,
+    };
+    return InkWell(
+      onTap: () => _openCustomer(customer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 28,
+              child: Text(
+                '${selectedRouteCustomerIds.indexOf(customer.id) + 1}.',
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  color: colors.onSurfaceVariant,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 9),
-            child: Row(
-              children: filters.map((filter) {
-                final selected = customerStatusFilter == filter;
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: filter == filters.last ? 0 : 7,
+            const SizedBox(width: 10),
+            SydexAvatar(customer.businessName, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    customer.businessName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () =>
-                          setState(() => customerStatusFilter = filter),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 8,
-                          horizontal: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? colors.primary
-                              : colors.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: selected
-                                ? colors.primary
-                                : colors.outlineVariant,
-                          ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            '$filter (${_statusCount(filter)})',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected ? Colors.white : colors.onSurface,
-                            ),
-                          ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    SalesmanDisplaySettings.show(SalesmanDisplaySettings.routeBalances)
+                        ? '${customer.location} · ${CurrencyFormatter.customerBalance(TransactionService.getCustomerBalance(customer.id))}'
+                        : customer.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                  if (status == 'Refused today')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Already refused today — do not ask again',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.error,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
-                  ),
-                );
-              }).toList(),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: filteredCustomers.isEmpty
-                ? RefreshIndicator(
-                    onRefresh: _loadData,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.only(top: 65),
-                      children: [
-                        Icon(
-                          Icons.people_outline_rounded,
-                          size: 42,
-                          color: Colors.grey.shade400,
-                        ),
-                        const SizedBox(height: 12),
-                        Center(
-                          child: Text(
-                            searchController.text.trim().isNotEmpty
-                                ? 'No matching customers'
-                                : 'No customers in this filter',
-                            style: TextStyle(
-                              color: colors.onSurfaceVariant,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: _loadData,
-                    child: ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 3, 20, 18),
-                      itemCount: filteredCustomers.length,
-                      separatorBuilder: (_, __) => Divider(
-                        height: 1,
-                        thickness: 0.6,
-                        indent: 47,
-                        color: colors.outlineVariant,
-                      ),
-                      itemBuilder: (context, index) {
-                        final customer = filteredCustomers[index];
-                        final status = _statusLabel(customer);
-                        final statusColor = switch (status) {
-                          'Visited' => const Color(0xFF27845B),
-                          'Refused today' => const Color(0xFFD64A55),
-                          _ => const Color(0xFFD58B28),
-                        };
-                        final initials = customer.businessName
-                            .trim()
-                            .split(RegExp(r'\s+'))
-                            .where((part) => part.isNotEmpty)
-                            .take(2)
-                            .map((part) => part[0].toUpperCase())
-                            .join();
-                        final avatarColors = isDark
-                            ? const [
-                                Color(0xFF155A3A),
-                                Color(0xFF1E6544),
-                                Color(0xFF25513B),
-                                Color(0xFF214B45),
-                              ]
-                            : const [
-                                Color(0xFFDDF3E5),
-                                Color(0xFFC9E5D1),
-                                Color(0xFFEAF3EC),
-                                Color(0xFFD9F0EB),
-                              ];
-                        return InkWell(
-                          onTap: () => _openCustomer(customer),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 10,
-                              horizontal: 1,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 35,
-                                  height: 35,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color:
-                                        avatarColors[index %
-                                            avatarColors.length],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    initials.isEmpty ? '?' : initials,
-                                    style: TextStyle(
-                                      color: isDark
-                                          ? const Color(0xFFDDF3E5)
-                                          : colors.primary,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        customer.businessName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: ink,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      if (status == 'Refused today') ...[
-                                        const SizedBox(height: 3),
-                                        const Row(
-                                          children: [
-                                            Icon(
-                                              Icons.block_rounded,
-                                              size: 11,
-                                              color: Color(0xFFD64A55),
-                                            ),
-                                            SizedBox(width: 4),
-                                            Expanded(
-                                              child: Text(
-                                                'Already refused today — do not ask again',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: Color(0xFFD64A55),
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                      const SizedBox(height: 3),
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.location_on_outlined,
-                                            size: 11,
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Expanded(
-                                            child: Text(
-                                              customer.location,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: colors.onSurfaceVariant,
-                                                fontSize: 10.5,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            CurrencyFormatter.customerBalance(
-                                              TransactionService.getCustomerBalance(
-                                                customer.id,
-                                              ),
-                                            ),
-                                            maxLines: 1,
-                                            style: TextStyle(
-                                              color: colors.primary,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.09),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    status,
-                                    style: TextStyle(
-                                      color: statusColor,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 17,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            SydexBadge(
+              status == 'Refused today' ? 'Refused' : status,
+              tone: tone,
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildMapTab() {
-    const green = Color(0xFF0B5D3B);
+    return SalesmanRouteMapScreen(
+      onBack: () => setState(() => selectedIndex = 0),
+    );
+    const green = Color(0xFF141414);
     final ink = Theme.of(context).colorScheme.onSurface;
     final customers = routeCustomers;
     final unvisitedCustomers = customers
@@ -1362,7 +1381,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                     "Today's Route (Map)",
                     style: TextStyle(
                       fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                       color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
@@ -1416,19 +1435,12 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                           color: handled ? const Color(0xFF1985F7) : green,
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x33000000),
-                              blurRadius: 5,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
                         ),
                         child: Text(
                           '${i + 1}',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             fontSize: 12,
                           ),
                         ),
@@ -1445,13 +1457,6 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surface,
                       borderRadius: BorderRadius.circular(17),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x22000000),
-                          blurRadius: 15,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1463,7 +1468,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                                   : 'Route completed'),
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
@@ -1541,7 +1546,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                     style: TextStyle(
                       fontSize: 28,
 
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
 
                       letterSpacing: -0.5,
                     ),
@@ -1574,7 +1579,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
 
                 title: 'Today',
 
-                value: CurrencyFormatter.rupees(todayCollection),
+                value: '₹${todayCollection.toStringAsFixed(2)}',
               ),
             ),
 
@@ -1636,7 +1641,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
               const Text(
                 'Payment History',
 
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
               ),
 
               const SizedBox(height: 8),
@@ -1684,7 +1689,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
           style: TextStyle(
             fontSize: 28,
 
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
 
             letterSpacing: -0.5,
           ),
@@ -1736,7 +1741,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
                       overflow: TextOverflow.ellipsis,
 
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
 
                         fontSize: 17,
                       ),
@@ -1930,15 +1935,11 @@ class _SalesmanHomeState extends State<SalesmanHome> {
         '${date.year}';
   }
 
-  Future<void> _showTutorialIfNeeded() async {
-    if (!await TutorialService.shouldShowOnLogin() || !mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const TutorialScreen(role: 'salesman')),
-    );
-  }
-
   @override
   void dispose() {
+    ProfileStore.name.removeListener(_refresh);
+    SalesmanDisplaySettings.values.removeListener(_refresh);
+    WidgetsBinding.instance.removeObserver(this);
     _presenceTimer?.cancel();
 
     _forceLogoutChannel?.unsubscribe();
@@ -1951,53 +1952,52 @@ class _SalesmanHomeState extends State<SalesmanHome> {
   int get _phoneNavigationIndex => switch (selectedIndex) {
     0 => 0,
     1 => 1,
-    2 => 3,
-    _ => 4,
+    2 => 2,
+    3 => 3,
+    _ => 3,
   };
 
   void _selectPhoneNavigation(int index) {
-    if (index == 2) {
-      _showPaymentQr();
-      return;
-    }
-    setState(() => selectedIndex = index < 2 ? index : index - 1);
+    setState(() {
+      selectedIndex = switch (index) {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 3,
+        _ => 3,
+      };
+    });
   }
 
   Widget _navigationRail(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return NavigationRail(
-      selectedIndex: selectedIndex,
-      onDestinationSelected: (index) => setState(() => selectedIndex = index),
-      labelType: NavigationRailLabelType.all,
-      backgroundColor: colors.surface,
-      leading: Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 16),
-        child: IconButton.filledTonal(
-          tooltip: 'Receive payment by QR',
-          onPressed: _showPaymentQr,
-          icon: const Icon(Icons.qr_code_2_rounded),
-        ),
+    return DesktopWorkspaceSidebar(
+      userName: _userName,
+      role: 'Marketing Executive',
+      onProfile: _openSettings,
+      action: IconButton.filledTonal(
+        tooltip: 'Receive payment by QR',
+        onPressed: _showPaymentQr,
+        icon: const Icon(Icons.qr_code_2_rounded),
       ),
-      destinations: const [
-        NavigationRailDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: Text('Home'),
-        ),
-        NavigationRailDestination(
-          icon: Icon(Icons.people_outline_rounded),
-          selectedIcon: Icon(Icons.people_rounded),
-          label: Text('Customers'),
-        ),
-        NavigationRailDestination(
-          icon: Icon(Icons.payments_outlined),
-          selectedIcon: Icon(Icons.payments_rounded),
-          label: Text('Payments'),
-        ),
-        NavigationRailDestination(
-          icon: Icon(Icons.person_outline_rounded),
-          selectedIcon: Icon(Icons.person_rounded),
-          label: Text('More'),
+      destinations: [
+        for (final item in const <(String, IconData)>[
+          ('Overview', Icons.space_dashboard_outlined),
+          ('Assigned customers', Icons.people_outline),
+          ('Payments', Icons.payments_outlined),
+          ('Route map', Icons.map_outlined),
+        ].indexed)
+          if (item.$1 != 3 || _showMap)
+          WorkspaceDestination(
+            label: item.$2.$1,
+            icon: item.$2.$2,
+            selected: selectedIndex == item.$1,
+            onTap: () => setState(() => selectedIndex = item.$1),
+          ),
+        WorkspaceDestination(
+          label: 'Settings',
+          icon: Icons.settings_outlined,
+          onTap: _openSettings,
+          secondary: true,
         ),
       ],
     );
@@ -2010,129 +2010,69 @@ class _SalesmanHomeState extends State<SalesmanHome> {
       _buildHomeTab(),
       _buildCustomersTab(),
       const SalesmanPaymentsScreen(),
-      _buildMoreTab(),
+      _buildMapTab(),
     ];
-    final titles = ['Sydex', "Today's Customers", 'Payments Received', 'More'];
+    final titles = [
+      'Sydex',
+      "Today's Customers",
+      'Payments Received',
+      "Today's Route Map",
+    ];
 
-    return LayoutBuilder(
+    return RootBackGuard(
+      atHome: () => selectedIndex == 0,
+      onGoHome: () => setState(() => selectedIndex = 0),
+      child: LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = constraints.maxWidth >= 720;
+        final useRail = constraints.maxWidth >= 1000;
         final content = Scaffold(
-          appBar: AppBar(
-            backgroundColor: colors.surface,
-            foregroundColor: colors.onSurface,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            title: selectedIndex == 0
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(
-                          Icons.account_balance_wallet_rounded,
-                          color: colors.onPrimary,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Sydex',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            'Collection workspace',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  )
-                : Text(
-                    titles[selectedIndex],
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 17,
-                    ),
-                  ),
-            actions: [
-              IconButton(
-                tooltip: 'Refresh',
-                onPressed: isLoading ? null : _loadData,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
           body: isLoading
               ? const Center(child: CircularProgressIndicator())
-              : IndexedStack(index: selectedIndex, children: pages),
-          bottomNavigationBar: useRail
-              ? null
-              : MediaQuery.withClampedTextScaling(
-                  // Menu labels stay one line; the icons carry the meaning.
-                  maxScaleFactor: 1.1,
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    clipBehavior: Clip.none,
-                    children: [
-                      NavigationBar(
-                        selectedIndex: _phoneNavigationIndex,
-                        onDestinationSelected: _selectPhoneNavigation,
-                        destinations: const [
-                          NavigationDestination(
-                            icon: Icon(Icons.home_outlined),
-                            selectedIcon: Icon(Icons.home_rounded),
-                            label: 'Home',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.people_outline_rounded),
-                            selectedIcon: Icon(Icons.people_rounded),
-                            label: 'Customers',
-                          ),
-                          NavigationDestination(
-                            icon: SizedBox.shrink(),
-                            selectedIcon: SizedBox.shrink(),
-                            label: '',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.payments_outlined),
-                            selectedIcon: Icon(Icons.payments_rounded),
-                            label: 'Payments',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.more_horiz_rounded),
-                            selectedIcon: Icon(Icons.more_rounded),
-                            label: 'More',
-                          ),
-                        ],
-                      ),
-                      Positioned(
-                        top: -18,
-                        child: FloatingActionButton(
-                          heroTag: 'salesman-qr',
-                          tooltip: 'Receive payment by QR',
-                          onPressed: _showPaymentQr,
-                          child: const Icon(Icons.qr_code_2_rounded),
+              : SafeArea(
+                  bottom: false,
+                  top: true,
+                  child: IndexedStack(
+                  index: selectedIndex,
+                  children: [
+                    for (var i = 0; i < pages.length; i++)
+                      TickerMode(
+                        enabled: selectedIndex == i,
+                        child: WorkspacePageTransition(
+                          identity: selectedIndex == i,
+                          child: pages[i],
                         ),
                       ),
-                    ],
-                  ),
+                  ],
+                ),
+                ),
+          bottomNavigationBar: useRail
+              ? null
+              : NavigationBar(
+                  selectedIndex: _phoneNavigationIndex,
+                  onDestinationSelected: _selectPhoneNavigation,
+                  destinations: [
+                    const NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded),
+                      label: 'Today',
+                    ),
+                    const NavigationDestination(
+                      icon: Icon(Icons.route_outlined),
+                      selectedIcon: Icon(Icons.route_rounded),
+                      label: 'Route',
+                    ),
+                    const NavigationDestination(
+                      icon: Icon(Icons.payments_outlined),
+                      selectedIcon: Icon(Icons.payments_rounded),
+                      label: 'Payments',
+                    ),
+                    if (_showMap)
+                      const NavigationDestination(
+                      icon: Icon(Icons.map_outlined),
+                      selectedIcon: Icon(Icons.map_rounded),
+                      label: 'Map',
+                    ),
+                  ],
                 ),
         );
         if (!useRail) return content;
@@ -2144,6 +2084,7 @@ class _SalesmanHomeState extends State<SalesmanHome> {
           ],
         );
       },
+      ),
     );
   }
 }
@@ -2167,137 +2108,54 @@ class _SalesmanStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 96),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: colors.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Icon(icon, color: colors.onSurfaceVariant, size: 17),
-            ],
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 26,
-                height: 1,
-                letterSpacing: -.8,
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SalesmanCollectionHero extends StatelessWidget {
-  const _SalesmanCollectionHero({
-    required this.collected,
-    required this.payments,
-    required this.toCollect,
-  });
-
-  final String collected;
-  final int payments;
-  final String toCollect;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final panel = isDark
-        ? SydexTokens.darkSurfaceRaised
-        : Color.lerp(scheme.primary, Colors.black, .12)!;
-    const ink = Color(0xFFF2F5F2);
-    const soft = Color(0xB3F2F5F2);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(SydexTokens.radiusLarge),
-        border: isDark ? Border.all(color: SydexTokens.darkBorder) : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(width: 18, height: 2, color: SydexTokens.brassSoft),
-              const SizedBox(width: 10),
-              const Text(
-                'Collected today',
-                style: TextStyle(
-                  color: soft,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              collected,
-              maxLines: 1,
-              style: const TextStyle(
-                color: ink,
-                fontSize: 40,
-                height: 1,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1.6,
+    final displayColor = isDark
+        ? Color.lerp(color, Colors.white, 0.32)!
+        : color;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        height: 68,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: isDark ? colors.surfaceContainerHigh : background,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 17,
+                      height: 1,
+                      color: displayColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: const Color(0x1FFFFFFF)),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  payments == 1 ? '1 payment' : '$payments payments',
-                  style: const TextStyle(color: soft, fontSize: 13),
-                ),
-              ),
-              Text(
-                'To collect $toCollect',
-                style: const TextStyle(
-                  color: SydexTokens.brassSoft,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ],
+            Icon(icon, color: displayColor, size: 21),
+          ],
+        ),
       ),
     );
   }
@@ -2314,7 +2172,7 @@ class _PaymentQrPainter extends CustomPainter {
     );
     final modules = qr.moduleCount;
     final cell = size.shortestSide / modules;
-    final paint = Paint()..color = const Color(0xFF14211A);
+    final paint = Paint()..color = const Color(0xFF1C1C1C);
     for (var row = 0; row < modules; row++) {
       for (var col = 0; col < modules; col++) {
         if (qr.isDark(row, col)) {
@@ -2335,9 +2193,9 @@ class _PaymentQrPainter extends CustomPainter {
 class _SalesmanMapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final bg = Paint()..color = const Color(0xFFE9F0E8);
+    final bg = Paint()..color = const Color(0xFFEDECE8);
     canvas.drawRect(Offset.zero & size, bg);
-    final park = Paint()..color = const Color(0xFFD8E9D7);
+    final park = Paint()..color = const Color(0xFFDEDCD6);
     canvas.drawPath(
       Path()
         ..moveTo(size.width * .72, 0)
@@ -2402,7 +2260,7 @@ class _SalesmanMapPainter extends CustomPainter {
       canvas.drawPath(path, minor);
     }
     final route = Paint()
-      ..color = const Color(0xFF0B5D3B)
+      ..color = const Color(0xFF141414)
       ..strokeWidth = 4
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -2470,7 +2328,7 @@ class _ProfileAvatar extends StatelessWidget {
 
           fontSize: radius * 0.62,
 
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -2535,7 +2393,7 @@ class _StatCard extends StatelessWidget {
             style: const TextStyle(
               fontSize: 22,
 
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
 
               letterSpacing: -0.4,
             ),
@@ -2641,7 +2499,7 @@ class _MiniSummaryCard extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 17,
 
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -2793,9 +2651,7 @@ class _CustomerCard extends StatelessWidget {
     required this.balance,
 
     required this.onTap,
-
     this.onPayment,
-
     this.showBalance = false,
   });
 
@@ -2861,7 +2717,7 @@ class _CustomerCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
 
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
 
                         fontSize: 15,
                       ),
@@ -2907,16 +2763,16 @@ class _CustomerCard extends StatelessWidget {
                       Row(
                         children: [
                           Text(
-                            CurrencyFormatter.rupees(balance),
+                            '₹${balance.toStringAsFixed(2)}',
 
                             style: TextStyle(
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
 
                               fontSize: 14,
 
                               color: hasBalance
                                   ? Theme.of(context).colorScheme.error
-                                  : Colors.green.shade700,
+                                  : Theme.of(context).colorScheme.onSurfaceVariant,
                             ),
                           ),
 
@@ -2930,7 +2786,7 @@ class _CustomerCard extends StatelessWidget {
 
                               color: hasBalance
                                   ? Theme.of(context).colorScheme.error
-                                  : Colors.green.shade700,
+                                  : Theme.of(context).colorScheme.onSurfaceVariant,
 
                               fontWeight: FontWeight.w600,
                             ),
@@ -2999,73 +2855,66 @@ class _PaymentPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Material(
-        color: colors.surface,
+        color: Theme.of(context).colorScheme.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(SydexTokens.radiusCard),
-          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
         ),
-        child: InkWell(
+        child: ListTile(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 18, 14),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: colors.surfaceContainer,
-                  child: Text(
-                    customerName.trim().isEmpty
-                        ? '?'
-                        : customerName.trim()[0].toUpperCase(),
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        customerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        date,
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '+${CurrencyFormatter.rupees(amount)}',
-                  style: TextStyle(
-                    color: SydexTokens.success,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -.2,
-                  ),
-                ),
-              ],
+
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 4,
+          ),
+
+          leading: Container(
+            padding: const EdgeInsets.all(10),
+
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer,
+
+              borderRadius: BorderRadius.circular(12),
+            ),
+
+            child: Icon(
+              Icons.payments_outlined,
+
+              color: Theme.of(context).colorScheme.onPrimaryContainer,
+            ),
+          ),
+
+          title: Text(
+            customerName,
+
+            maxLines: 1,
+
+            overflow: TextOverflow.ellipsis,
+
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 3),
+
+            child: Text(date),
+          ),
+
+          trailing: Text(
+            '+ ₹${amount.toStringAsFixed(2)}',
+
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
         ),
@@ -3137,7 +2986,7 @@ class _EmptyState extends StatelessWidget {
 
             textAlign: TextAlign.center,
 
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
 
           const SizedBox(height: 6),

@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import '../../widgets/entry_date_button.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -18,6 +17,10 @@ import '../../services/currency_formatter.dart';
 import '../../services/salesman_visit_service.dart';
 import '../../services/ledger_user_name_service.dart';
 import '../../services/payment_receipt_share_service.dart';
+import '../../services/payment_method_breakdown.dart';
+import '../../theme/sydex_theme.dart';
+import '../../services/owner_display_settings.dart';
+import '../../widgets/sydex_ui.dart';
 
 class SalesmanCustomerDetailsScreen extends StatefulWidget {
   final Customer customer;
@@ -36,6 +39,62 @@ class _SalesmanCustomerDetailsScreenState
   bool _preparingReceiptShare = false;
   late Customer _customer;
   bool _savingPhone = false;
+
+  /// Changes the date of any entry (sale, payment, return). The server
+  /// recalculates the running balances afterwards.
+  Future<void> _editTransactionDate(
+    Map<String, dynamic> entry, {
+    bool payment = false,
+  }) async {
+    final entryId = entry['id']?.toString();
+    if (entryId == null || entryId.isEmpty) return;
+    final date =
+        DateTime.tryParse(
+          entry['transaction_date']?.toString() ?? '',
+        )?.toLocal() ??
+        DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Change entry date',
+    );
+    if (picked == null || !mounted) return;
+    final newDate = DateTime(
+      picked.year,
+      picked.month,
+      picked.day,
+      date.hour,
+      date.minute,
+      date.second,
+    );
+    try {
+      await Supabase.instance.client.rpc(
+        'update_entry_date',
+        params: {
+          'p_entry_id': entryId,
+          'p_transaction_date': newDate.toUtc().toIso8601String(),
+        },
+      );
+      await TransactionService.loadTransactions();
+      await TransactionService.loadCustomerBalances();
+      await _loadCustomerHistory();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Date updated.')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not change the date: ${error is PostgrestException ? error.message : error}',
+          ),
+        ),
+      );
+    }
+  }
 
   List<Map<String, dynamic>> get _saleEntries => _ledgerEntries
       .where((entry) => entry['entry_type']?.toString() == 'purchase')
@@ -202,16 +261,25 @@ class _SalesmanCustomerDetailsScreenState
     }
   }
 
-  Future<void> _shareReceipt() async {
+  /// Sends the receipt of one payment, or of the latest.
+  Future<void> _shareReceipt([String? paymentId]) async {
     if (_preparingReceiptShare) return;
     setState(() => _preparingReceiptShare = true);
     try {
-      await PaymentReceiptShareService.shareLatest(
+      await PaymentReceiptShareService.send(
         context: context,
         customer: _customer,
+        paymentId: paymentId,
       );
+      // The number may have been added on the way.
+      final saved = CustomerService.getCustomerById(_customer.id);
+      if (mounted && saved != null) setState(() => _customer = saved);
     } catch (error) {
-      if (mounted) _showPhoneMessage('Could not share receipt: $error');
+      if (mounted) {
+        _showPhoneMessage(
+          'Could not send the receipt. ${PaymentReceiptShareService.errorText(error)}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _preparingReceiptShare = false);
     }
@@ -238,7 +306,7 @@ class _SalesmanCustomerDetailsScreenState
         const SizedBox(height: 16),
         const Text(
           'All History',
-          style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
         if (entries.isEmpty)
@@ -284,7 +352,7 @@ class _SalesmanCustomerDetailsScreenState
         : Theme.of(context).colorScheme.primary;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      color: isRefusal ? Theme.of(context).colorScheme.errorContainer : null,
+      color: isRefusal ? SydexColors.refusedTint(context) : null,
       child: ListTile(
         leading: Icon(icon, color: color),
         title: Text(
@@ -295,17 +363,28 @@ class _SalesmanCustomerDetailsScreenState
           ),
         ),
         subtitle: Text(
-          '${dateLabel.isEmpty ? 'Date unavailable' : dateLabel}${isRefusal ? '\n${entry['notes'] ?? 'Customer refused payment'}' : ''}',
+          '${dateLabel.isEmpty ? 'Date unavailable' : dateLabel}${isRefusal ? '\n${entry['notes'] ?? 'Customer refused payment'}\n${CurrencyFormatter.currentAmountDue(TransactionService.getCustomerBalance(_customer.id))}' : ''}',
         ),
-        trailing: Text(
-          isRefusal
-              ? '—'
-              : '${isSale || (!isReturn && !isSale) ? '+' : '-'} ${CurrencyFormatter.rupees(type == 'payment' ? amountReceived : amount)}',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            color: isRefusal ? color : (isSale ? Colors.red : Colors.green),
-          ),
-        ),
+        trailing: isRefusal
+            ? null
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${isSale || (!isReturn && !isSale) ? '+' : '-'} ${CurrencyFormatter.rupees(type == 'payment' ? amountReceived : amount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: isSale ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Change date',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.edit_calendar_outlined, size: 20),
+                    onPressed: () => _editTransactionDate(entry),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -338,15 +417,7 @@ class _SalesmanCustomerDetailsScreenState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: EntryDialogTitle(
-            title: 'Return Products',
-            date: selectedDate,
-            helpText: 'Select return date',
-            allowFuture: true,
-            onChanged: (picked) => setDialogState(() {
-              selectedDate = DateTime(picked.year, picked.month, picked.day);
-            }),
-          ),
+          title: const Text('Return Products'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -373,6 +444,38 @@ class _SalesmanCustomerDetailsScreenState
                   ),
                 ),
                 const SizedBox(height: 12),
+                InkWell(
+                  onTap: isSaving
+                      ? null
+                      : () async {
+                          final picked = await showDatePicker(
+                            context: dialogContext,
+                            initialDate: selectedDate,
+                            firstDate: DateTime(2000),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setDialogState(() {
+                              selectedDate = DateTime(
+                                picked.year,
+                                picked.month,
+                                picked.day,
+                              );
+                            });
+                          }
+                        },
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Return date',
+                      prefixIcon: Icon(Icons.calendar_today_outlined),
+                    ),
+                    child: Text(
+                      '${selectedDate.day.toString().padLeft(2, '0')}/'
+                      '${selectedDate.month.toString().padLeft(2, '0')}/'
+                      '${selectedDate.year}',
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: notesController,
@@ -476,12 +579,13 @@ class _SalesmanCustomerDetailsScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Customer Details')),
+      appBar: AppBar(title: const Text('Customer')),
 
       body: ValueListenableBuilder<int>(
         valueListenable: TransactionService.dataVersion,
 
         builder: (context, _, _) {
+          final colors = Theme.of(context).colorScheme;
           final cachedBalance = TransactionService.getCurrentBalance(
             customerId: _customer.id,
 
@@ -518,381 +622,281 @@ class _SalesmanCustomerDetailsScreenState
               }
             },
 
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-
+            child: SydexPageList(
+              maxWidth: 920,
+              top: 4,
               children: [
-                // ------------------------------------------------
-
-                // CUSTOMER HEADER
-
-                // ------------------------------------------------
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-
-                  children: [
-                    CircleAvatar(
-                      radius: 30,
-
-                      child: Text(
-                        _getInitials(_customer.businessName),
-
-                        style: const TextStyle(
-                          fontSize: 20,
-
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(width: 14),
-
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-
-                        children: [
-                          Text(
-                            _customer.businessName,
-
-                            style: const TextStyle(
-                              fontSize: 24,
-
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-
-                          const SizedBox(height: 6),
-
-                          Row(
-                            children: [
-                              const Icon(Icons.location_on_outlined, size: 17),
-
-                              const SizedBox(width: 5),
-
-                              Expanded(child: Text(_customer.location)),
-                            ],
-                          ),
-
-                          const SizedBox(height: 4),
-
-                          Row(
-                            children: [
-                              const Icon(Icons.phone_outlined, size: 17),
-
-                              const SizedBox(width: 5),
-
-                              Expanded(
-                                child: Text(
-                                  _customer.phone.isEmpty
-                                      ? 'No phone number'
-                                      : _customer.phone,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Edit phone number',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: _savingPhone ? null : _editPhone,
-                                icon: const Icon(Icons.edit_outlined, size: 19),
-                              ),
-                              IconButton(
-                                tooltip: 'Call customer',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: _customer.phone.trim().isEmpty
-                                    ? null
-                                    : _callCustomer,
-                                icon: const Icon(Icons.call_outlined, size: 19),
-                              ),
-                              IconButton(
-                                tooltip: 'Open customer WhatsApp chat',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: _customer.phone.trim().isEmpty
-                                    ? null
-                                    : _messageOnWhatsApp,
-                                icon: const Icon(Icons.chat_outlined, size: 19),
-                              ),
-                            ],
-                          ),
-                          TextButton.icon(
-                            onPressed: _preparingReceiptShare
-                                ? null
-                                : _shareReceipt,
-                            icon: const Icon(
-                              Icons.receipt_long_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              _preparingReceiptShare
-                                  ? 'Preparing receipt…'
-                                  : 'Share receipt',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 24),
-
-                // ------------------------------------------------
-
-                // AMOUNT DUE CARD
-
-                // ------------------------------------------------
-                Container(
-                  width: double.infinity,
-
-                  padding: const EdgeInsets.all(22),
-
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-
+                SydexReveal(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-
                     children: [
+                      if (_customer.location.trim().isNotEmpty)
+                        SydexEyebrow(_customer.location),
+                      const SizedBox(height: 6),
+                      Text(
+                        _customer.businessName,
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -.8,
+                          height: 1.1,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      if (SalesmanDisplaySettings.show(SalesmanDisplaySettings.phone))
                       Row(
                         children: [
-                          Icon(
-                            Icons.account_balance_wallet_outlined,
-
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onPrimaryContainer,
-                          ),
-
-                          const SizedBox(width: 8),
-
-                          Text(
-                            balance < 0 ? 'Owed to customer' : 'Amount Due',
-
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onPrimaryContainer,
-
-                              fontSize: 15,
+                          Flexible(
+                            child: Text(
+                              _customer.phone.isEmpty
+                                  ? 'No phone number'
+                                  : _customer.phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
+                          ),
+                          TextButton(
+                            onPressed: _savingPhone ? null : _editPhone,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: const Text('Edit'),
                           ),
                         ],
                       ),
-
-                      const SizedBox(height: 8),
-
-                      Text(
-                        CurrencyFormatter.rupees(balance.abs()),
-
-                        style: TextStyle(
-                          fontSize: 32,
-
-                          fontWeight: FontWeight.bold,
-
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onPrimaryContainer,
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SydexReveal(
+                  index: 1,
+                  child: SydexHeroCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SydexEyebrow(
+                          balance < 0 ? 'Owed to customer' : 'Current amount due',
+                          color: Colors.white.withValues(alpha: .62),
+                        ),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            CurrencyFormatter.rupees(balance.abs()),
+                            style: const TextStyle(
+                              fontSize: 36,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -1,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          balance < 0
+                              ? 'Owed to customer'
+                              : balance > 0
+                              ? 'Outstanding amount'
+                              : 'No outstanding balance',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Colors.white.withValues(alpha: .62),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SydexReveal(
+                  index: 2,
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      final paymentSaved = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PaymentScreen(customer: _customer),
+                        ),
+                      );
+                      if (!mounted) return;
+                      if (paymentSaved == true) {
+                        try {
+                          await SalesmanVisitService.recordStatus(
+                            customerId: _customer.id,
+                            status: 'paid',
+                          );
+                        } catch (error) {
+                          debugPrint(
+                            'Could not record payment visit status: $error',
+                          );
+                        }
+                        if (!context.mounted) return;
+                        Navigator.pop(context, true);
+                        return;
+                      }
+                      await TransactionService.loadTransactions();
+                      if (mounted) {
+                        setState(() {});
+                      }
+                    },
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Receive payment'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SydexReveal(
+                  index: 3,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => _recordSalesReturn(balance),
+                          child: const Text(
+                            'Sales return',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
-
-                      const SizedBox(height: 4),
-
-                      Text(
-                        balance < 0
-                            ? 'Owed to customer'
-                            : balance > 0
-                            ? 'Outstanding amount'
-                            : 'No outstanding balance',
-
-                        style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onPrimaryContainer
-                              .withValues(alpha: 0.75),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Record no payment'),
+                                content: Text(
+                                  'Confirm that ${_customer.businessName} did not pay today. Other salesmen will see this customer as handled for today.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, true),
+                                    child: const Text('Confirm refusal'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (!context.mounted) return;
+                            if (confirm != true) return;
+                            try {
+                              await SalesmanVisitService.recordStatus(
+                                customerId: _customer.id,
+                                status: 'rejected',
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No payment recorded. Other salesmen will see this customer as handled today.',
+                                    ),
+                                  ),
+                                );
+                                Navigator.pop(context, true);
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Could not record visit: $error',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          child: const Text(
+                            'Customer refused',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 16),
-
-                // ------------------------------------------------
-
-                // QUICK PAYMENT BUTTON
-
-                // ------------------------------------------------
-                SizedBox(
-                  width: double.infinity,
-
-                  height: 54,
-
-                  child: FilledButton.icon(
-                    onPressed: balance <= 0
-                        ? null
-                        : () async {
-                            final paymentSaved = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    PaymentScreen(customer: _customer),
-                              ),
-                            );
-                            if (paymentSaved == true) {
-                              try {
-                                await SalesmanVisitService.recordStatus(
-                                  customerId: _customer.id,
-                                  status: 'paid',
-                                );
-                              } catch (error) {
-                                debugPrint(
-                                  'Could not record payment visit status: $error',
-                                );
-                              }
-                              if (!mounted) return;
-                              Navigator.pop(context, true);
-                              return;
-                            }
-
-                            await TransactionService.loadTransactions();
-
-                            if (mounted) {
-                              setState(() {});
-                            }
-                          },
-
-                    icon: const Icon(Icons.payments_outlined),
-
-                    label: const Text(
-                      'Receive Payment',
-
-                      style: TextStyle(
-                        fontSize: 16,
-
-                        fontWeight: FontWeight.bold,
+                SydexReveal(
+                  index: 4,
+                  child: SydexAutoGrid(
+                    minItemWidth: 70,
+                    itemHeight: 98,
+                    minColumns: 4,
+                    spacing: 4,
+                    children: [
+                      SydexQuickAction(
+                        icon: Icons.call_outlined,
+                        label: 'Call',
+                        onTap: _customer.phone.trim().isEmpty
+                            ? null
+                            : _callCustomer,
                       ),
-                    ),
+                      SydexQuickAction(
+                        icon: Icons.chat_outlined,
+                        label: 'WhatsApp',
+                        onTap: _customer.phone.trim().isEmpty
+                            ? null
+                            : _messageOnWhatsApp,
+                      ),
+                      SydexQuickAction(
+                        icon: Icons.ios_share_rounded,
+                        label: _preparingReceiptShare ? 'Preparing…' : 'Receipt',
+                        onTap: _preparingReceiptShare
+                            ? null
+                            : () => _shareReceipt(),
+                      ),
+                      SydexQuickAction(
+                        icon: Icons.edit_outlined,
+                        label: 'Edit phone',
+                        onTap: _savingPhone ? null : _editPhone,
+                      ),
+                    ],
                   ),
                 ),
-
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _recordSalesReturn(balance),
-                    icon: const Icon(Icons.assignment_return_outlined),
-                    label: const Text('Record Sales Return'),
-                  ),
-                ),
-
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: const Text('Record no payment'),
-                        content: Text(
-                          'Confirm that ${_customer.businessName} did not pay today. Other salesmen will see this customer as handled for today.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.pop(dialogContext, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(dialogContext, true),
-                            child: const Text('Confirm refusal'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm != true) return;
-                    try {
-                      await SalesmanVisitService.recordStatus(
-                        customerId: _customer.id,
-                        status: 'rejected',
-                      );
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'No payment recorded. Other salesmen will see this customer as handled today.',
-                            ),
-                          ),
-                        );
-                        Navigator.pop(context, true);
-                      }
-                    } catch (error) {
-                      if (mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Could not record visit: $error'),
-                          ),
-                        );
-                    }
-                  },
-                  icon: const Icon(Icons.person_off_outlined),
-                  label: const Text('Record no payment today'),
-                ),
-
-                const SizedBox(height: 22),
-
-                // ------------------------------------------------
-
-                // STATISTICS
-
-                // ------------------------------------------------
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Expanded(
-                      child: _InfoCard(
-                        icon: Icons.payments_outlined,
-
-                        title: 'Total Paid',
-
+                      child: SydexStatTile(
+                        label: 'Total paid',
                         value: CurrencyFormatter.rupees(totalPaid),
                       ),
                     ),
-
-                    const SizedBox(width: 12),
-
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: _InfoCard(
-                        icon: Icons.receipt_long_outlined,
-
-                        title: 'Payments',
-
+                      child: SydexStatTile(
+                        label: 'Payments',
                         value: effectivePayments.length.toString(),
                       ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 28),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children:
-                      [
-                        'All',
-                        'Sales',
-                        'Payment',
-                        'Payment Refused',
-                        'Sales Return',
-                      ].map((filter) {
-                        return ChoiceChip(
-                          label: Text(filter),
-                          selected: _historyFilter == filter,
-                          onSelected: (_) =>
-                              setState(() => _historyFilter = filter),
-                        );
-                      }).toList(),
+                const SizedBox(height: 20),
+                SydexChoiceChips(
+                  options: const [
+                    'All',
+                    'Sales',
+                    'Payment',
+                    'Payment Refused',
+                    'Sales Return',
+                  ],
+                  selected: _historyFilter,
+                  onSelected: (filter) =>
+                      setState(() => _historyFilter = filter),
                 ),
 
                 if (_historyFilter == 'All') ...[_buildCombinedHistory()],
@@ -906,7 +910,7 @@ class _SalesmanCustomerDetailsScreenState
                         'Sales History',
                         style: TextStyle(
                           fontSize: 21,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (_saleEntries.isNotEmpty)
@@ -914,7 +918,7 @@ class _SalesmanCustomerDetailsScreenState
                           '${_saleEntries.length}',
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                     ],
@@ -1036,7 +1040,7 @@ class _SalesmanCustomerDetailsScreenState
                         style: TextStyle(
                           fontSize: 21,
 
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
 
@@ -1047,7 +1051,7 @@ class _SalesmanCustomerDetailsScreenState
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.primary,
 
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                     ],
@@ -1111,6 +1115,13 @@ class _SalesmanCustomerDetailsScreenState
                       );
                       return _PaymentCard(
                         transaction: payment,
+                        onSendReceipt: payment.isBounced
+                            ? null
+                            : () => _shareReceipt(payment.id),
+                        onEditDate: () => _editTransactionDate(
+                          ledgerEntry.isEmpty ? {'id': payment.id, 'transaction_date': payment.transactionDate.toIso8601String()} : ledgerEntry,
+                          payment: true,
+                        ),
                         previousBalanceOverride:
                             (ledgerEntry['balance_before'] as num?)?.toDouble(),
                         remainingBalanceOverride:
@@ -1124,20 +1135,20 @@ class _SalesmanCustomerDetailsScreenState
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Payment Refused',
                         style: TextStyle(
                           fontSize: 21,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.error,
                         ),
                       ),
                       if (_refusalEntries.isNotEmpty)
                         Text(
                           '${_refusalEntries.length}',
-                          style: const TextStyle(
-                            color: Colors.red,
-                            fontWeight: FontWeight.bold,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                     ],
@@ -1157,19 +1168,17 @@ class _SalesmanCustomerDetailsScreenState
                                 '${date.year}';
                       final note = entry['notes']?.toString().trim() ?? '';
                       return Card(
-                        color: Theme.of(context).colorScheme.errorContainer,
+                        color: SydexColors.refusedTint(context),
                         margin: const EdgeInsets.only(bottom: 10),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
-                            color: Theme.of(context).colorScheme.error,
+                            color: SydexColors.refused(context),
                           ),
                         ),
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.error,
+                            backgroundColor: SydexColors.refused(context),
                             child: Icon(
                               Icons.block_outlined,
                               color: Theme.of(context).colorScheme.onError,
@@ -1179,11 +1188,12 @@ class _SalesmanCustomerDetailsScreenState
                             'Payment refused',
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.error,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           subtitle: Text(
-                            'Refused on $dateLabel${note.isEmpty ? '' : '\n$note'}',
+                            'Refused on $dateLabel${note.isEmpty ? '' : '\n$note'}\n'
+                            '${CurrencyFormatter.currentAmountDue(balance)}',
                           ),
                         ),
                       );
@@ -1199,7 +1209,7 @@ class _SalesmanCustomerDetailsScreenState
                         'Sales Returns',
                         style: TextStyle(
                           fontSize: 21,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (_returnEntries.isNotEmpty)
@@ -1207,7 +1217,7 @@ class _SalesmanCustomerDetailsScreenState
                           '${_returnEntries.length}',
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                     ],
@@ -1254,6 +1264,11 @@ class _SalesmanCustomerDetailsScreenState
                                     ),
                                   ),
                                   Text(dateLabel),
+                                  IconButton(
+                                    tooltip: 'Edit return date',
+                                    onPressed: () => _editTransactionDate(entry, payment: false),
+                                    icon: const Icon(Icons.edit_calendar_outlined),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 8),
@@ -1283,19 +1298,7 @@ class _SalesmanCustomerDetailsScreenState
     );
   }
 
-  String _getInitials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
 
-    if (parts.isEmpty || parts.first.isEmpty) {
-      return 'C';
-    }
-
-    if (parts.length == 1) {
-      return parts.first[0].toUpperCase();
-    }
-
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-  }
 }
 
 class _SalesmanSaleDetailsScreen extends StatefulWidget {
@@ -1374,7 +1377,7 @@ class _SalesmanSaleDetailsScreenState
                   Text(
                     'Sale / Purchase',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -1388,7 +1391,8 @@ class _SalesmanSaleDetailsScreenState
                     label: 'Location',
                     value: widget.customer.location,
                   ),
-                  if (widget.customer.phone.trim().isNotEmpty)
+                  if (widget.customer.phone.trim().isNotEmpty &&
+                      SalesmanDisplaySettings.show(SalesmanDisplaySettings.phone))
                     _SaleDetailRow(
                       label: 'Phone',
                       value: widget.customer.phone,
@@ -1521,7 +1525,7 @@ class _SaleDetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(
-      fontWeight: emphasize ? FontWeight.w800 : FontWeight.w500,
+      fontWeight: emphasize ? FontWeight.w600 : FontWeight.w500,
       color: emphasize ? Theme.of(context).colorScheme.primary : null,
     );
     return Padding(
@@ -1557,62 +1561,6 @@ class _SaleDetailRow extends StatelessWidget {
 
 // ============================================================
 
-class _InfoCard extends StatelessWidget {
-  final IconData icon;
-
-  final String title;
-
-  final String value;
-
-  const _InfoCard({
-    required this.icon,
-
-    required this.title,
-
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-
-        borderRadius: BorderRadius.circular(16),
-      ),
-
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-
-        children: [
-          Icon(icon, size: 22),
-
-          const SizedBox(height: 12),
-
-          Text(
-            value,
-
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-
-          const SizedBox(height: 3),
-
-          Text(
-            title,
-
-            style: TextStyle(
-              fontSize: 12,
-
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ============================================================
 
@@ -1624,11 +1572,15 @@ class _PaymentCard extends StatefulWidget {
   final PaymentTransaction transaction;
   final double? previousBalanceOverride;
   final double? remainingBalanceOverride;
+  final VoidCallback? onEditDate;
+  final VoidCallback? onSendReceipt;
 
   const _PaymentCard({
     required this.transaction,
     this.previousBalanceOverride,
     this.remainingBalanceOverride,
+    this.onEditDate,
+    this.onSendReceipt,
   });
 
   @override
@@ -1693,15 +1645,15 @@ class _PaymentCardState extends State<_PaymentCard> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
 
         leading: CircleAvatar(
-          backgroundColor: Colors.green.withValues(alpha: 0.12),
+          backgroundColor: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.12),
 
-          child: const Icon(Icons.check_circle_outline, color: Colors.green),
+          child: Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
 
         title: Text(
           '+ ${CurrencyFormatter.rupees(payment.actualAmountReceived)}',
 
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
         ),
 
         subtitle: Column(
@@ -1764,24 +1716,28 @@ class _PaymentCardState extends State<_PaymentCard> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(
+              Icon(
                 Icons.cloud_done_outlined,
                 size: 18,
-                color: Colors.green,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 4),
-              const Text(
+              Text(
                 'Server confirmed',
-                style: TextStyle(color: Colors.green, fontSize: 12),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
               ),
             ],
           ),
 
-          if (payment.paymentMethodNote.trim().isNotEmpty) ...[
+          if (PaymentMethodBreakdown.noteText(
+            payment.paymentMethodNote,
+          ).isNotEmpty) ...[
             const SizedBox(height: 4),
             _BalanceItem(
               label: 'Method note',
-              value: payment.paymentMethodNote.trim(),
+              value: PaymentMethodBreakdown.noteText(
+                payment.paymentMethodNote,
+              ),
             ),
           ],
 
@@ -1815,13 +1771,36 @@ class _PaymentCardState extends State<_PaymentCard> {
 
           const SizedBox(height: 16),
 
+          if (widget.onSendReceipt != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onSendReceipt,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text('Send receipt on WhatsApp'),
+                ),
+              ),
+            ),
+
+          if (widget.onEditDate != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                tooltip: 'Edit payment date',
+                onPressed: widget.onEditDate,
+                icon: const Icon(Icons.edit_calendar_outlined),
+              ),
+            ),
+
           const Align(
             alignment: Alignment.centerLeft,
 
             child: Text(
               'Signature',
 
-              style: TextStyle(fontWeight: FontWeight.bold),
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
 

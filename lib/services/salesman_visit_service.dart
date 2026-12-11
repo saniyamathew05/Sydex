@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+// Normalization helper supports legacy route payloads.
+// ignore_for_file: unused_element
 import 'dart:convert';
 
 import 'package:geolocator/geolocator.dart';
@@ -81,8 +84,10 @@ class SalesmanVisitService {
       if (assignedIds.isNotEmpty) return assignedIds;
 
       // Customer IDs are the authoritative assignment. Empty means no customers assigned.
-    } catch (_) {
-      // The customer_ids column is optional for older deployed databases.
+    } on PostgrestException catch (error) {
+      // Only an older schema without customer_ids is an empty compatibility
+      // result. Network/auth failures must reach the UI so they can be retried.
+      if (error.code != '42703' && error.code != 'PGRST204') rethrow;
     }
     return <String>[];
   }
@@ -481,6 +486,33 @@ class SalesmanVisitService {
     } catch (_) {
       // Recording a payment or visit must not depend on optional GPS capture.
       return null;
+    }
+  }
+
+  /// Whether this device can say where it is when standing at a shop.
+  static bool get canSaveCustomerLocation =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// Saves where the owner is standing as the customer's place on the map.
+  /// Never throws: the sale or payment has already been saved.
+  static Future<bool> saveCustomerLocation(String customerId) async {
+    final position = await captureLocationForVisit();
+    if (position == null) return false;
+    try {
+      final rows = await _client
+          .from('customers')
+          .update({
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+          })
+          .eq('id', customerId)
+          .select('id');
+      return rows.isNotEmpty;
+    } catch (error) {
+      debugPrint('Could not save the customer location: $error');
+      return false;
     }
   }
 

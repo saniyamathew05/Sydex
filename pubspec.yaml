@@ -18,11 +18,16 @@ dependencies:
   pdf: ^3.13.1
   printing: ^5.15.1
   file_selector: ^1.1.0
-  image: ^4.10.1
   geolocator: ^14.1.1
   flutter_map: ^8.2.2
   latlong2: ^0.9.1
   qr: ^3.0.2
+  in_app_purchase: ^3.3.1
+  in_app_purchase_android: ^0.5.5
+
+dependency_overrides:
+  printing:
+    path: third_party/printing
 
 dev_dependencies:
   flutter_test:
@@ -31,17 +36,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  fonts:
-    - family: SchibstedGrotesk
-      fonts:
-        - asset: assets/fonts/SchibstedGrotesk-400.ttf
-          weight: 400
-        - asset: assets/fonts/SchibstedGrotesk-500.ttf
-          weight: 500
-        - asset: assets/fonts/SchibstedGrotesk-600.ttf
-          weight: 600
-        - asset: assets/fonts/SchibstedGrotesk-700.ttf
-          weight: 700
-        - asset: assets/fonts/SchibstedGrotesk-800.ttf
-          weight: 800
+  assets:
+    - assets/sydex_logo_transparent.png
