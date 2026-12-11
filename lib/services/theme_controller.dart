@@ -8,10 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ThemeController {
   ThemeController._();
 
-  static const String _preferenceKey = 'horizon_theme_mode';
-  static const String _accentPreferenceKey = 'horizon_accent_color';
-  static const String _legacyPreferenceKey = 'ledgerpro_theme_mode';
-  static const String _legacyAccentPreferenceKey = 'ledgerpro_accent_color';
+  static const String _preferenceKey = 'sydex_theme_mode';
+  static const String _accentPreferenceKey = 'sydex_accent_color';
 
   /// The colour palette offered in Settings. Every colour keeps white text
   /// readable on buttons and headers. Existing names are kept so saved
@@ -47,9 +45,7 @@ class ThemeController {
 
   static Future<void> loadTheme() async {
     final preferences = await SharedPreferences.getInstance();
-    final saved =
-        preferences.getString(_preferenceKey) ??
-        preferences.getString(_legacyPreferenceKey);
+    final saved = preferences.getString(_preferenceKey);
 
     themeMode.value = switch (saved) {
       'light' => ThemeMode.light,
@@ -57,17 +53,9 @@ class ThemeController {
       'system' => ThemeMode.system,
       _ => ThemeMode.light,
     };
-    final savedAccent =
-        preferences.getString(_accentPreferenceKey) ??
-        preferences.getString(_legacyAccentPreferenceKey);
+    final savedAccent = preferences.getString(_accentPreferenceKey);
     accentColor.value =
         accentChoices[savedAccent] ?? accentChoices[defaultAccent]!;
-    if (saved != null) {
-      await preferences.setString(_preferenceKey, saved);
-    }
-    if (savedAccent != null) {
-      await preferences.setString(_accentPreferenceKey, savedAccent);
-    }
   }
 
   static Future<void> setThemeMode(ThemeMode mode) async {

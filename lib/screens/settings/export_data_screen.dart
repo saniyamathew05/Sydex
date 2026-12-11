@@ -188,7 +188,7 @@ class _ExportDataScreenState extends State<ExportDataScreen> {
       }
 
       await _shareCsv(
-        filename: 'business_payment_export.csv',
+        filename: 'sydex_export.csv',
 
         content: buffer.toString(),
       );

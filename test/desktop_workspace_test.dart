@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:sydex/widgets/horizon_motion.dart';
+import 'package:sydex/widgets/sydex_motion.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sydex/theme/workspace_theme.dart';
 import 'package:sydex/widgets/desktop_workspace.dart';
@@ -112,7 +112,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: HorizonPressable(
+          body: SydexPressable(
             onTap: () => activations++,
             child: const Padding(
               padding: EdgeInsets.all(20),

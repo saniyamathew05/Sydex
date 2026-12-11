@@ -10,6 +10,7 @@ import 'screens/owner/owner_main_screen.dart';
 
 import 'screens/salesman/salesman_home.dart';
 
+import 'services/preference_migration.dart';
 import 'services/theme_controller.dart';
 import 'services/history_display_settings.dart';
 import 'services/profile_store.dart';
@@ -61,6 +62,7 @@ Future<void> main() async {
     }
   }
 
+  await PreferenceMigration.run();
   await ThemeController.loadTheme();
   await HistoryDisplaySettings.load();
   await OwnerDisplaySettings.load();
@@ -68,7 +70,7 @@ Future<void> main() async {
   await CurrencyFormatter.load();
   await BusinessDateService.load();
 
-  runApp(const BusinessPaymentApp());
+  runApp(const SydexApp());
 }
 
 // ============================================================
@@ -77,14 +79,14 @@ Future<void> main() async {
 
 // ============================================================
 
-class BusinessPaymentApp extends StatefulWidget {
-  const BusinessPaymentApp({super.key});
+class SydexApp extends StatefulWidget {
+  const SydexApp({super.key});
 
   @override
-  State<BusinessPaymentApp> createState() => _BusinessPaymentAppState();
+  State<SydexApp> createState() => _SydexAppState();
 }
 
-class _BusinessPaymentAppState extends State<BusinessPaymentApp>
+class _SydexAppState extends State<SydexApp>
     with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();

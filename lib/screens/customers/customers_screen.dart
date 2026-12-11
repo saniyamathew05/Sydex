@@ -10,7 +10,7 @@ import 'add_customer_screen.dart';
 import 'customer_details_screen.dart';
 import '../payments/payment_screen.dart';
 import '../purchases/add_purchase_screen.dart';
-import '../../widgets/horizon_motion.dart';
+import '../../widgets/sydex_motion.dart';
 import '../../widgets/sydex_ui.dart';
 
 /// Sydex customer directory.
@@ -78,13 +78,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _loadRecentSearches() async {
     final prefs = await SharedPreferences.getInstance();
     final searches =
-        prefs.getStringList('horizon_recent_customer_searches') ??
-        prefs.getStringList('ledgerpro_recent_customer_searches') ??
-        <String>[];
-    if (!prefs.containsKey('horizon_recent_customer_searches') &&
-        searches.isNotEmpty) {
-      await prefs.setStringList('horizon_recent_customer_searches', searches);
-    }
+        prefs.getStringList('sydex_recent_customer_searches') ?? <String>[];
     if (!mounted) return;
     setState(() => _recentSearches = searches);
   }
@@ -100,7 +94,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     ].take(5).toList();
     setState(() => _recentSearches = next);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('horizon_recent_customer_searches', next);
+    await prefs.setStringList('sydex_recent_customer_searches', next);
   }
 
   Future<void> _loadData() async {
@@ -533,7 +527,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                         TransactionService.getCustomerBalance(
                                           customer.id,
                                         );
-                                    return HorizonFadeSlide(
+                                    return SydexFadeSlide(
                                       delay: Duration(
                                         milliseconds: (index.clamp(0, 8)) * 18,
                                       ),

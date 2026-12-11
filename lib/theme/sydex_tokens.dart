@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Sydex visual tokens (minimal design system; see sydex_theme.dart).
 /// Use these constants for new screens so the brand stays consistent.
-abstract final class HorizonTokens {
+abstract final class SydexTokens {
   static const navy = Color(0xFF141414);
   static const navySoft = Color(0xFF2A2A2A);
   static const green = Color(0xFF141414);

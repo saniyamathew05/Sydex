@@ -9,8 +9,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>io.horizon.app</string>
-			<string>io.ledgerpro.ledgerpro</string>
+				<string>io.sydex.app</string>
 			</array>
 		</dict>
 	</array>

@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr wchar_t kHorizonUrlScheme[] = L"io.horizon.app";
+constexpr wchar_t kSydexUrlScheme[] = L"io.sydex.app";
 
 void SetRegistryString(HKEY key, const wchar_t* name, const std::wstring& value) {
   RegSetValueExW(
@@ -23,14 +23,14 @@ void SetRegistryString(HKEY key, const wchar_t* name, const std::wstring& value)
       static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
 }
 
-void RegisterHorizonUrlProtocol() {
+void RegisterSydexUrlProtocol() {
   wchar_t executable_path[MAX_PATH] = {};
   if (GetModuleFileNameW(nullptr, executable_path, MAX_PATH) == 0) {
     return;
   }
 
   const std::wstring key_path =
-      std::wstring(L"Software\\Classes\\") + kHorizonUrlScheme;
+      std::wstring(L"Software\\Classes\\") + kSydexUrlScheme;
   HKEY protocol_key = nullptr;
   if (RegCreateKeyExW(
           HKEY_CURRENT_USER,
@@ -71,7 +71,7 @@ void RegisterHorizonUrlProtocol() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  RegisterHorizonUrlProtocol();
+  RegisterSydexUrlProtocol();
   if (SendAppLinkToInstance()) {
     return EXIT_SUCCESS;
   }

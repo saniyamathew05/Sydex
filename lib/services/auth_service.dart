@@ -6,12 +6,10 @@ import 'currency_formatter.dart';
 import 'login_connection.dart';
 
 class AuthService {
-  static const _oauthAttemptKey = 'horizon_google_oauth_attempt_at';
-  // Keep the original registered callback during the app rename. The
-  // visible app name is Sydex; this URI only returns
-  // the secure OAuth response to the installed app.
-  static const _nativeOAuthRedirectUri =
-      'io.ledgerpro.ledgerpro://login-callback';
+  static const _oauthAttemptKey = 'sydex_google_oauth_attempt_at';
+  // Returns the secure Google sign-in response to the installed app. It must
+  // also be listed under Supabase Auth > URL Configuration > Redirect URLs.
+  static const _nativeOAuthRedirectUri = 'io.sydex.app://login-callback';
   static const _oauthAttemptLifetime = Duration(minutes: 10);
 
   static final SupabaseClient _supabase = Supabase.instance.client;

@@ -1,4 +1,4 @@
-package com.horizon.app
+package com.sydex.app
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData

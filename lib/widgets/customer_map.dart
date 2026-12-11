@@ -276,7 +276,7 @@ class _CustomerMapState extends State<CustomerMap> {
             children: [
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.horizon.horizon',
+                userAgentPackageName: 'com.sydex.app',
               ),
               PolylineLayer(polylines: _lines()),
               Builder(

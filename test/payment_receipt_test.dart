@@ -288,10 +288,11 @@ void main() {
         return (await codec.getNextFrame()).image.height;
       }
 
-      expect(await height(''), 1260);
+      // 1260 plus 76 for the highlighted remaining-balance box.
+      expect(await height(''), 1336);
       expect(
         await height('Split amounts: cash=40.00;cheque=30.00;gpay=30.00'),
-        greaterThan(1300),
+        greaterThan(1336),
       );
     });
   });

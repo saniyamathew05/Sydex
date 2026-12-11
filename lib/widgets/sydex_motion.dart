@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-class HorizonMotion {
+class SydexMotion {
   static const quick = Duration(milliseconds: 110);
   static const standard = Duration(milliseconds: 180);
   static const navigation = Duration(milliseconds: 260);
@@ -10,8 +10,8 @@ class HorizonMotion {
   static const emphasizedCurve = Curves.easeInOutCubic;
 }
 
-class HorizonFadeSlide extends StatelessWidget {
-  const HorizonFadeSlide({
+class SydexFadeSlide extends StatelessWidget {
+  const SydexFadeSlide({
     super.key,
     required this.child,
     this.delay = Duration.zero,
@@ -30,8 +30,8 @@ class HorizonFadeSlide extends StatelessWidget {
     ),
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : HorizonMotion.navigation + delay,
-    curve: HorizonMotion.curve,
+        : SydexMotion.navigation + delay,
+    curve: SydexMotion.curve,
     builder: (context, value, child) => Opacity(
       opacity: value,
       child: Transform.translate(
@@ -46,8 +46,8 @@ class HorizonFadeSlide extends StatelessWidget {
   );
 }
 
-class HorizonPressable extends StatefulWidget {
-  const HorizonPressable({
+class SydexPressable extends StatefulWidget {
+  const SydexPressable({
     super.key,
     required this.child,
     required this.onTap,
@@ -59,10 +59,10 @@ class HorizonPressable extends StatefulWidget {
   final BorderRadius borderRadius;
 
   @override
-  State<HorizonPressable> createState() => _HorizonPressableState();
+  State<SydexPressable> createState() => _SydexPressableState();
 }
 
-class _HorizonPressableState extends State<HorizonPressable> {
+class _SydexPressableState extends State<SydexPressable> {
   bool _pressed = false;
 
   @override
@@ -70,8 +70,8 @@ class _HorizonPressableState extends State<HorizonPressable> {
     scale: _pressed && !MediaQuery.disableAnimationsOf(context) ? .985 : 1,
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : HorizonMotion.quick,
-    curve: HorizonMotion.curve,
+        : SydexMotion.quick,
+    curve: SydexMotion.curve,
     child: Material(
       type: MaterialType.transparency,
       child: InkWell(

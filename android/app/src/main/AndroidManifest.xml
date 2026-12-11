@@ -31,13 +31,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="io.horizon.app" android:host="login-callback"/>
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="io.ledgerpro.ledgerpro" android:host="login-callback"/>
+                <data android:scheme="io.sydex.app" android:host="login-callback"/>
             </intent-filter>
         </activity>
         <provider
