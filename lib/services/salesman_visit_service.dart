@@ -249,40 +249,99 @@ class SalesmanVisitService {
     }
   }
 
+  /// When each salesman's active route started. Visit statuses recorded since
+  /// then stay on the route (Visited / Refused) until the route is finished.
+  /// Returns an empty map on databases without the route_started_at column,
+  /// so callers fall back to today's statuses.
+  static Future<Map<String, DateTime>> _routeStarts({String? salesmanId}) async {
+    try {
+      var query = _client
+          .from('salesman_daily_route_selections')
+          .select('salesman_id, route_date, route_started_at')
+          .lte('route_date', _todayKey());
+      if (salesmanId != null) query = query.eq('salesman_id', salesmanId);
+      final rows = await query.order('route_date', ascending: false);
+      final result = <String, DateTime>{};
+      final seen = <String>{};
+      for (final row in rows) {
+        final id = row['salesman_id']?.toString();
+        if (id == null || !seen.add(id)) continue;
+        final started = DateTime.tryParse(
+          row['route_started_at']?.toString() ?? '',
+        );
+        if (started != null) result[id] = started;
+      }
+      return result;
+    } catch (error) {
+      debugPrint('Route start times unavailable: $error');
+      return const <String, DateTime>{};
+    }
+  }
+
+  /// Status rows for the active route when [since] is known, otherwise for
+  /// today only. Rows come oldest first so a later visit overrides an earlier
+  /// one.
+  static Future<List<dynamic>> _statusRows({
+    required String columns,
+    DateTime? since,
+    String? companyId,
+    String? enteredBy,
+  }) async {
+    if (since != null) {
+      try {
+        var query = _client
+            .from('salesman_customer_daily_status')
+            .select(columns)
+            .gte('recorded_at', since.toUtc().toIso8601String());
+        if (companyId != null) query = query.eq('company_id', companyId);
+        if (enteredBy != null) query = query.eq('entered_by', enteredBy);
+        return await query.order('recorded_at');
+      } catch (error) {
+        debugPrint('Route visit statuses unavailable: $error');
+      }
+    }
+    var query = _client
+        .from('salesman_customer_daily_status')
+        .select(columns)
+        .eq('status_date', _todayKey());
+    if (companyId != null) query = query.eq('company_id', companyId);
+    if (enteredBy != null) query = query.eq('entered_by', enteredBy);
+    return await query.order('created_at');
+  }
+
+  /// Visit outcomes for the salesman's active route: Visited or Refused stays
+  /// until the route is finished, then the next route starts fresh.
   static Future<Map<String, String>> loadTodayStatuses() async {
     final userId = _requireUserId();
     final now = DateTime.now();
     final startOfToday = DateTime(now.year, now.month, now.day);
-    final startOfTomorrow = startOfToday.add(const Duration(days: 1));
+    final routeStart = (await _routeStarts(salesmanId: userId))[userId];
+    final since = routeStart ?? startOfToday;
     // Share outcomes only inside the active business workspace. Falling back
     // to the current executive keeps older deployments safe until the
     // current_company_id function is available everywhere.
     List<dynamic> rows;
     try {
       final companyId = await _client.rpc('current_company_id');
-      rows = await _client
-          .from('salesman_customer_daily_status')
-          .select('customer_id, status')
-          .eq('status_date', _todayKey())
-          .eq('company_id', companyId);
+      rows = await _statusRows(
+        columns: 'customer_id, status',
+        since: routeStart,
+        companyId: companyId?.toString(),
+      );
     } catch (_) {
-      rows = await _client
-          .from('salesman_customer_daily_status')
-          .select('customer_id, status')
-          .eq('status_date', _todayKey())
-          .eq('entered_by', userId);
+      rows = await _statusRows(
+        columns: 'customer_id, status',
+        since: routeStart,
+        enteredBy: userId,
+      );
     }
 
+    // Rows are oldest first: the latest visit outcome for a customer wins.
     final result = <String, String>{};
     for (final row in rows) {
       final customerId = row['customer_id']?.toString();
       final status = row['status']?.toString();
-      if (customerId != null && status != null) {
-        final previous = result[customerId];
-        if (previous == null || (previous == 'rejected' && status == 'paid')) {
-          result[customerId] = status;
-        }
-      }
+      if (customerId != null && status != null) result[customerId] = status;
     }
 
     // Payments saved before visit-status recording was fixed (or recorded by
@@ -292,11 +351,10 @@ class SalesmanVisitService {
           .from('payments')
           .select('customer_id')
           .eq('user_id', userId)
-          .gte('transaction_date', startOfToday.toUtc().toIso8601String())
-          .lt('transaction_date', startOfTomorrow.toUtc().toIso8601String());
+          .gte('created_at', since.toUtc().toIso8601String());
       for (final payment in payments) {
         final customerId = payment['customer_id']?.toString();
-        // An explicit visit outcome is the source of truth for today. Payment
+        // An explicit visit outcome is the source of truth. Payment
         // history is only a fallback for older records that predate visit
         // status tracking; it must not turn an explicit refusal into "paid".
         if (customerId != null) result.putIfAbsent(customerId, () => 'paid');
@@ -331,11 +389,12 @@ class SalesmanVisitService {
   /// between their individual Pending/Visited lists.
   static Future<Map<String, Map<String, String>>>
   loadTodayStatusesForOwnerBySalesman({required String companyId}) async {
-    final rows = await _client
-        .from('salesman_customer_daily_status')
-        .select('entered_by, customer_id, status')
-        .eq('company_id', companyId)
-        .eq('status_date', _todayKey());
+    final starts = await _routeStarts();
+    final rows = await _statusRowsForRoutes(
+      columns: 'entered_by, customer_id, status, recorded_at',
+      starts: starts,
+      companyId: companyId,
+    );
     final result = <String, Map<String, String>>{};
     for (final row in rows) {
       final salesmanId = row['entered_by']?.toString();
@@ -349,8 +408,44 @@ class SalesmanVisitService {
     return result;
   }
 
+  /// Status rows since each salesman's own route start (today's rows when
+  /// start times are unavailable), oldest first.
+  static Future<List<dynamic>> _statusRowsForRoutes({
+    required String columns,
+    required Map<String, DateTime> starts,
+    String? companyId,
+  }) async {
+    if (starts.isEmpty) {
+      return _statusRows(
+        columns: columns.replaceAll(', recorded_at', ''),
+        companyId: companyId,
+      );
+    }
+    final earliest = starts.values.reduce((a, b) => a.isBefore(b) ? a : b);
+    final rows = await _statusRows(
+      columns: columns,
+      since: earliest,
+      companyId: companyId,
+    );
+    return rows.where((row) {
+      final salesmanId = row['entered_by']?.toString();
+      final start = starts[salesmanId];
+      final recorded = DateTime.tryParse(row['recorded_at']?.toString() ?? '');
+      if (start == null || recorded == null) {
+        return row['status_date']?.toString() == _todayKey() ||
+            (recorded != null &&
+                _dateKey(recorded.toLocal()) == _todayKey());
+      }
+      return !recorded.isBefore(start);
+    }).toList();
+  }
+
+  static String _dateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
   static Future<List<SalesmanDailyActivity>> loadTodaySalesmanActivity() async {
     final today = _todayKey();
+    final starts = await _routeStarts();
     final results = await Future.wait([
       _client
           .from('profiles')
@@ -362,17 +457,17 @@ class SalesmanVisitService {
           .select('salesman_id, locations, customer_ids, route_date')
           .lte('route_date', today)
           .order('route_date', ascending: false),
-      _client
-          .from('salesman_customer_daily_status')
-          .select('entered_by, customer_id, status')
-          .eq('status_date', today),
+      _statusRowsForRoutes(
+        columns: 'entered_by, customer_id, status, recorded_at',
+        starts: starts,
+      ),
       _client.from('salesman_route_templates').select('route_name, locations'),
     ]);
 
-    final profiles = List<Map<String, dynamic>>.from(results[0] as List);
-    final routeRows = List<Map<String, dynamic>>.from(results[1] as List);
-    final statusRows = List<Map<String, dynamic>>.from(results[2] as List);
-    final templates = List<Map<String, dynamic>>.from(results[3] as List);
+    final profiles = List<Map<String, dynamic>>.from(results[0]);
+    final routeRows = List<Map<String, dynamic>>.from(results[1]);
+    final statusRows = List<Map<String, dynamic>>.from(results[2]);
+    final templates = List<Map<String, dynamic>>.from(results[3]);
 
     final routesBySalesman = <String, List<String>>{};
     final customersBySalesman = <String, Set<String>>{};

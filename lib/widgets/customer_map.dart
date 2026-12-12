@@ -26,7 +26,7 @@ class CustomerStop {
   /// Position on the route, or null when the customer is not on it.
   final int? order;
 
-  /// 'paid', 'rejected', or empty when not visited today.
+  /// 'paid', 'rejected', or empty when not visited on the current route.
   final String status;
 
   bool get visited => status == 'paid' || status == 'rejected';
@@ -406,8 +406,8 @@ class _CustomerMapState extends State<CustomerMap> {
       ?_distanceTo(stop),
     ].join(' · ');
     final status = switch (stop.status) {
-      'paid' => 'Visited today',
-      'rejected' => 'Refused today',
+      'paid' => 'Visited',
+      'rejected' => 'Refused',
       _ when isNext => 'Next stop',
       _ when stop.order != null => 'Stop ${stop.order}',
       _ => 'Customer',

@@ -1183,8 +1183,8 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
                         const SizedBox(height: 5),
                         Text(
                           planned == 0
-                              ? '$visited visits recorded today'
-                              : '$visited/$planned customers visited today',
+                              ? '$visited visits recorded on this route'
+                              : '$visited/$planned customers visited on this route',
                           style: TextStyle(color: _muted, fontSize: 9),
                         ),
                         const SizedBox(height: 5),

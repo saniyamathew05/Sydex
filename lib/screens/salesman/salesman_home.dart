@@ -333,7 +333,7 @@ class _SalesmanHomeState extends State<SalesmanHome>
   String _statusLabel(Customer customer) {
     final status = todaysCustomerStatuses[customer.id];
     if (status == 'paid') return 'Visited';
-    if (status == 'rejected') return 'Refused today';
+    if (status == 'rejected') return 'Refused';
     return 'Pending';
   }
 
@@ -1270,7 +1270,7 @@ class _SalesmanHomeState extends State<SalesmanHome>
     final status = _statusLabel(customer);
     final tone = switch (status) {
       'Visited' => SydexTone.positive,
-      'Refused today' => SydexTone.negative,
+      'Refused' => SydexTone.negative,
       _ => SydexTone.pending,
     };
     return InkWell(
@@ -1321,7 +1321,7 @@ class _SalesmanHomeState extends State<SalesmanHome>
                       fontSize: 12,
                     ),
                   ),
-                  if (status == 'Refused today')
+                  if (status == 'Refused')
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
@@ -1340,7 +1340,7 @@ class _SalesmanHomeState extends State<SalesmanHome>
             ),
             const SizedBox(width: 8),
             SydexBadge(
-              status == 'Refused today' ? 'Refused' : status,
+              status == 'Refused' ? 'Refused' : status,
               tone: tone,
             ),
           ],

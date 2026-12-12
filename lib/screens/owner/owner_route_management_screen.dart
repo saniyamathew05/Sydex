@@ -3124,7 +3124,7 @@ class _OwnerRouteManagementScreenState
                           dense: true,
                           leading: const Icon(Icons.people_outline_rounded),
                           title: Text(
-                            "Today's customers (${routeCustomers.length})",
+                            "Customers on this route (${routeCustomers.length})",
                           ),
                         ),
                         Padding(
@@ -3188,14 +3188,14 @@ class _OwnerRouteManagementScreenState
                                   .id];
                           final statusLabel = switch (status) {
                             'paid' => 'Visited',
-                            'rejected' => 'Refused today',
+                            'rejected' => 'Refused',
                             _ => 'Pending',
                           };
                           final statusColor = switch (statusLabel) {
                             'Visited' => Theme.of(
                               context,
                             ).colorScheme.onSurfaceVariant,
-                            'Refused today' => Theme.of(
+                            'Refused' => Theme.of(
                               context,
                             ).colorScheme.error,
                             _ => Theme.of(context).colorScheme.tertiary,

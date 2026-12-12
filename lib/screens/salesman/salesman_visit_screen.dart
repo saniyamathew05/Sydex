@@ -324,7 +324,7 @@ class _SalesmanVisitScreenState extends State<SalesmanVisitScreen> {
     final statusLabel = status == 'paid'
         ? 'Payment received'
         : status == 'rejected'
-        ? 'Refused today'
+        ? 'Refused'
         : 'Not visited';
     final statusColor = status == 'paid'
         ? Theme.of(context).colorScheme.onSurfaceVariant
