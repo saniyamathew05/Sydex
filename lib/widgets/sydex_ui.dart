@@ -559,34 +559,46 @@ class SydexMiniBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final strong = onDark ? Colors.white : colors.onSurface;
+    // On the coloured summary card, earlier days are clearly visible white
+    // bars and today is solid white. Each day also has a faint full-height
+    // track, so the chart reads on every palette colour, not only black.
+    final strong = onDark ? Colors.white : colors.primary;
     final weak = onDark
-        ? Colors.white.withValues(alpha: .22)
-        : colors.outlineVariant;
+        ? Colors.white.withValues(alpha: .58)
+        : colors.primary.withValues(alpha: .45);
+    final track = onDark
+        ? Colors.white.withValues(alpha: .12)
+        : colors.surfaceContainerHigh;
     final reduced = MediaQuery.disableAnimationsOf(context);
     return SizedBox(
       height: height,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < values.length; i++) ...[
             if (i > 0) const SizedBox(width: 6),
             Expanded(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: values[i].clamp(.04, 1)),
-                duration: reduced
-                    ? Duration.zero
-                    : Duration(milliseconds: 500 + i * 50),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, _) => FractionallySizedBox(
-                  heightFactor: value,
-                  alignment: Alignment.bottomCenter,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: highlightLast && i == values.length - 1
-                          ? strong
-                          : (highlightLast ? weak : strong),
-                      borderRadius: BorderRadius.circular(4),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: track,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: values[i].clamp(.06, 1)),
+                  duration: reduced
+                      ? Duration.zero
+                      : Duration(milliseconds: 500 + i * 50),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => FractionallySizedBox(
+                    heightFactor: value,
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: highlightLast && i == values.length - 1
+                            ? strong
+                            : (highlightLast ? weak : strong),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
                 ),

@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1634,45 +1633,51 @@ class _LoginScreenState extends State<LoginScreen>
         ],
       ),
     );
+    // Top bar: back, logo and name in the top-left corner; the business date
+    // in the top-right corner.
+    final topBar = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Back',
+            onPressed: isLoading ? null : _goBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          const SizedBox(width: 4),
+          const SydexLogoMark(size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Sydex',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+          _LoginDateButton(colors: colors),
+        ],
+      ),
+    );
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
-        child: LayoutBuilder(
+        child: Column(
+          children: [
+            topBar,
+            Expanded(
+              child: LayoutBuilder(
           builder: (context, constraints) {
             final pageContent = ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 430),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Back',
-                        onPressed: isLoading ? null : _goBack,
-                        icon: const Icon(Icons.arrow_back_rounded),
-                      ),
-                      const SizedBox(width: 4),
-                      const SydexLogoMark(size: 36),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Sydex',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (!kIsWeb &&
-                      defaultTargetPlatform == TargetPlatform.windows) ...[
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: _WindowsBusinessDateSelector(colors: colors),
-                    ),
-                  ],
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 16),
                   card,
                   const SizedBox(height: 18),
                   Center(
@@ -1713,17 +1718,33 @@ class _LoginScreenState extends State<LoginScreen>
             );
           },
         ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _WindowsBusinessDateSelector extends StatelessWidget {
-  const _WindowsBusinessDateSelector({required this.colors});
+/// Compact business-date button for the login screen's top-right corner.
+/// Tap to choose a date; "Use today" returns to the automatic date.
+class _LoginDateButton extends StatelessWidget {
+  const _LoginDateButton({required this.colors});
   final ColorScheme colors;
 
   String _label(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  Future<void> _choose(BuildContext context, DateTime date) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 366)),
+      helpText: 'Business date',
+    );
+    if (picked != null) await BusinessDateService.setDate(picked);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1731,41 +1752,36 @@ class _WindowsBusinessDateSelector extends StatelessWidget {
       valueListenable: BusinessDateService.selectedDate,
       builder: (context, date, _) => ValueListenableBuilder<bool>(
         valueListenable: BusinessDateService.isManual,
-        builder: (context, manual, _) => Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.event_outlined, size: 20, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Business date: ${_label(date)}${manual ? ' • selected' : ' • today'}',
+        builder: (context, manual, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (manual)
+              TextButton(
+                onPressed: BusinessDateService.useToday,
+                child: const Text('Use today'),
+              ),
+            Tooltip(
+              message: 'Business date',
+              child: OutlinedButton.icon(
+                onPressed: () => _choose(context, date),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  foregroundColor: manual
+                      ? colors.tertiary
+                      : colors.onSurface,
+                  side: BorderSide(
+                    color: manual ? colors.tertiary : colors.outlineVariant,
+                  ),
+                ),
+                icon: const Icon(Icons.event_outlined, size: 20),
+                label: Text(
+                  _label(date),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
-              TextButton(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: date,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime.now().add(const Duration(days: 366)),
-                  );
-                  if (picked != null) await BusinessDateService.setDate(picked);
-                },
-                child: const Text('Choose'),
-              ),
-              TextButton(
-                onPressed: manual ? BusinessDateService.useToday : null,
-                child: const Text('Today'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
