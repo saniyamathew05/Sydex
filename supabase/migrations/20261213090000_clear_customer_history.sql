@@ -37,11 +37,16 @@ begin
   where balance.customer_id = p_customer_id;
   v_balance := coalesce(v_balance, 0);
 
+  -- Same rows the balance is calculated from, including older records saved
+  -- before entries carried a company. Ledger entries go first because they
+  -- point at payments and import batches.
   delete from public.ledger_entries
-  where customer_id = p_customer_id and company_id = v_company_id;
+  where customer_id = p_customer_id
+    and (company_id = v_company_id or company_id is null);
 
   delete from public.payments
-  where customer_id = p_customer_id and company_id = v_company_id;
+  where customer_id = p_customer_id
+    and (company_id = v_company_id or company_id is null);
 
   delete from public.ledger_import_batches
   where customer_id = p_customer_id;
