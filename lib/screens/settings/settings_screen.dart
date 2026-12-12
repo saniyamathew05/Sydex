@@ -163,7 +163,80 @@ class SettingsScreen extends StatelessWidget {
 
           const Divider(),
 
+          const _SettingsSectionTitle(title: 'ACCESSIBILITY'),
+
+          ValueListenableBuilder<String>(
+            valueListenable: ProfileStore.textSize,
+            builder: (context, current, _) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.text_increase_rounded),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Text size',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Makes all text in the app larger or smaller. Only changes your own account.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: ProfileStore.textSizes.keys
+                        .map(
+                          (size) => ChoiceChip(
+                            label: Text(size),
+                            selected: size == current,
+                            onSelected: (_) => ProfileStore.setTextSize(size),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'Preview: Received ₹8,000 from Gupta & Sons',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const Divider(),
+
           const _SettingsSectionTitle(title: 'APPEARANCE'),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              'Your colour and light or dark choice only change your own account.',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
 
           ValueListenableBuilder<ThemeMode>(
             valueListenable: ThemeController.themeMode,
@@ -212,7 +285,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Choose the primary color used across this device.',
+                    'Choose the main colour for your account.',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 12,

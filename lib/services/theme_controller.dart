@@ -43,9 +43,34 @@ class ThemeController {
     accentChoices[defaultAccent]!,
   );
 
+  /// The signed-in account whose choices are shown, or null before sign-in.
+  static String? _userId;
+
+  static String _userKey(String key) => '$key.user.$_userId';
+
+  /// Before sign-in the app shows the last choices made on this device.
   static Future<void> loadTheme() async {
+    _userId = null;
     final preferences = await SharedPreferences.getInstance();
-    final saved = preferences.getString(_preferenceKey);
+    _apply(
+      preferences.getString(_preferenceKey),
+      preferences.getString(_accentPreferenceKey),
+    );
+  }
+
+  /// Shows the signed-in person's own choices, so an owner changing the look
+  /// never changes a salesman's (or anyone else's) app.
+  static Future<void> loadUser(String userId) async {
+    _userId = userId;
+    final preferences = await SharedPreferences.getInstance();
+    if (_userId != userId) return;
+    _apply(
+      preferences.getString(_userKey(_preferenceKey)),
+      preferences.getString(_userKey(_accentPreferenceKey)),
+    );
+  }
+
+  static void _apply(String? saved, String? savedAccent) {
 
     themeMode.value = switch (saved) {
       'light' => ThemeMode.light,
@@ -53,7 +78,6 @@ class ThemeController {
       'system' => ThemeMode.system,
       _ => ThemeMode.light,
     };
-    final savedAccent = preferences.getString(_accentPreferenceKey);
     accentColor.value =
         accentChoices[savedAccent] ?? accentChoices[defaultAccent]!;
   }
@@ -67,8 +91,11 @@ class ThemeController {
     };
 
     // Persist the choice and then notify the MaterialApp to rebuild.
-    await preferences.setString(_preferenceKey, saved);
     themeMode.value = mode;
+    await preferences.setString(_preferenceKey, saved);
+    if (_userId != null) {
+      await preferences.setString(_userKey(_preferenceKey), saved);
+    }
   }
 
   static Future<void> setAccent(String name) async {
@@ -79,6 +106,9 @@ class ThemeController {
     accentColor.value = color;
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_accentPreferenceKey, name);
+    if (_userId != null) {
+      await preferences.setString(_userKey(_accentPreferenceKey), name);
+    }
   }
 
   static String get accentName => accentChoices.entries

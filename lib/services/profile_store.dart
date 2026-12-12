@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'theme_controller.dart';
+
 /// The signed-in person's own look and preferences, kept on this device and
 /// separately for each account.
 class ProfileStore {
@@ -26,6 +28,8 @@ class ProfileStore {
     'Small': .92,
     'Default': 1,
     'Large': 1.15,
+    'Extra large': 1.3,
+    'Largest': 1.45,
   };
 
   static const ownerStartPages = ['Home', 'Customers', 'Payments', 'Routes'];
@@ -39,7 +43,8 @@ class ProfileStore {
   static final avatarColor = ValueNotifier<String>('Default');
   static final startPage = ValueNotifier<int>(0);
 
-  /// Device-wide, so it also applies before signing in.
+  /// Each account keeps its own size. Before sign-in the last size chosen on
+  /// this device is used, so the sign-in page is readable too.
   static final textSize = ValueNotifier<String>('Default');
 
   static final Listenable changes = Listenable.merge([
@@ -64,6 +69,17 @@ class ProfileStore {
     textSize.value = value;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('sydex_text_size', value);
+    if (_userId != null) await prefs.setString(_key('text_size'), value);
+  }
+
+  /// After signing out, go back to this device's sign-in look.
+  static Future<void> forgetUser() async {
+    _userId = null;
+    name.value = null;
+    photo.value = null;
+    avatarColor.value = 'Default';
+    startPage.value = 0;
+    await loadDevice();
   }
 
   /// Loads the choices of the account that just signed in, so one person's
@@ -80,6 +96,9 @@ class ProfileStore {
     }
     final prefs = await SharedPreferences.getInstance();
     if (userId != _userId) return;
+    final size = prefs.getString(_key('text_size'));
+    textSize.value = textSizes.containsKey(size) ? size! : 'Default';
+    await ThemeController.loadUser(userId);
     avatarColor.value = prefs.getString(_key('avatar_color')) ?? 'Default';
     startPage.value = prefs.getInt(_key('start_page')) ?? 0;
     final encoded = prefs.getString(_key('photo'));

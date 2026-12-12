@@ -344,7 +344,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _section('Appearance', [
                 _choice(
                   title: 'Light or dark',
-                  hint: 'How the whole app looks on this device.',
+                  hint: 'Only changes your own account.',
                   child: _chips(
                     modes.keys.toList(),
                     modes.entries
@@ -357,7 +357,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 _choice(
                   title: 'Accent colour',
-                  hint: 'Used for buttons and selected items.',
+                  hint: 'Used for buttons and selected items. Only changes your own account.',
                   child: _swatches(
                     colors: ThemeController.accentChoices,
                     selected: ThemeController.accentName,
@@ -366,7 +366,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 _choice(
                   title: 'Text size',
-                  hint: 'Makes text smaller or larger on this device.',
+                  hint: 'Makes all text in the app larger or smaller for your account.',
                   child: _chips(
                     ProfileStore.textSizes.keys.toList(),
                     ProfileStore.textSize.value,

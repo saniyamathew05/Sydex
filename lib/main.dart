@@ -69,6 +69,15 @@ Future<void> main() async {
   await CurrencyFormatter.load();
   await BusinessDateService.load();
 
+  // However someone signs out, the next person starts from this device's
+  // sign-in look instead of the previous account's colours and text size.
+  Supabase.instance.client.auth.onAuthStateChange.listen((state) {
+    if (state.event == AuthChangeEvent.signedOut) {
+      unawaited(ThemeController.loadTheme());
+      unawaited(ProfileStore.forgetUser());
+    }
+  });
+
   runApp(const SydexApp());
 }
 
@@ -158,8 +167,8 @@ class _SydexAppState extends State<SydexApp>
                 final device = MediaQuery.textScalerOf(context).scale(1);
                 // Never smaller than the phone's own larger-text setting.
                 final wanted = device * ProfileStore.textScale;
-                final scale = wanted > 1.5
-                    ? (device > 1.5 ? device : 1.5)
+                final scale = wanted > 1.6
+                    ? (device > 1.6 ? device : 1.6)
                     : wanted;
                 return MediaQuery(
                   data: MediaQuery.of(
