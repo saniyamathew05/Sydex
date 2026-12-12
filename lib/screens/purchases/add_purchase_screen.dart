@@ -310,6 +310,10 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
         0;
     final discount = (original - afterDiscount).clamp(0, double.infinity);
 
+    // Phones show the date inside the form, after the amount; wider screens
+    // keep it in the top-right corner.
+    final phone = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 4,
@@ -325,6 +329,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
           ],
         ),
         actions: [
+          if (!phone)
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: EntryDateButton(
@@ -468,6 +473,25 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       ),
                     ),
                   ),
+                  if (phone) ...[
+                    const SizedBox(height: 14),
+                    SydexReveal(
+                      index: 3,
+                      child: EntryDateField(
+                        label: 'Sale date',
+                        date: _selectedDate,
+                        helpText: 'Select sale date',
+                        enabled: !_isSaving,
+                        onChanged: (picked) => setState(
+                          () => _selectedDate = DateTime(
+                            picked.year,
+                            picked.month,
+                            picked.day,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   SydexReveal(
                     index: 4,

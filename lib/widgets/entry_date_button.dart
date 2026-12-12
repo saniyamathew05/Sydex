@@ -165,3 +165,112 @@ class EntryDialogTitle extends StatelessWidget {
     ],
   );
 }
+
+/// Full-width date field used inside entry forms on phones, placed right
+/// after the amount. Turns amber when an earlier day is chosen.
+class EntryDateField extends StatelessWidget {
+  const EntryDateField({
+    super.key,
+    required this.label,
+    required this.date,
+    required this.onChanged,
+    this.helpText = 'Select date',
+    this.enabled = true,
+    this.allowFuture = false,
+  });
+
+  final String label;
+  final DateTime date;
+  final ValueChanged<DateTime> onChanged;
+  final String helpText;
+  final bool enabled;
+  final bool allowFuture;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final today = EntryDateButton._day(DateTime.now());
+    final isToday = EntryDateButton._day(date) == today;
+    final accent = isToday
+        ? scheme.onSurface
+        : (isDark ? const Color(0xFFE9C98A) : const Color(0xFF7A5212));
+    final text = EntryDateButton.label(date);
+    final full =
+        '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+    Future<void> pick() async {
+      final last = allowFuture ? DateTime(2100) : today;
+      final day = EntryDateButton._day(date);
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: day.isAfter(last) ? last : day,
+        firstDate: DateTime(2000),
+        lastDate: last,
+        helpText: helpText,
+      );
+      if (picked != null) onChanged(picked);
+    }
+
+    return Semantics(
+      button: true,
+      label: '$label, $text. Tap to change.',
+      child: Material(
+        color: isToday
+            ? scheme.surface
+            : (isDark ? const Color(0xFF3A2E17) : SydexColors.pendingSoft),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isToday
+                ? scheme.outlineVariant
+                : accent.withValues(alpha: .35),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? pick : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(
+              children: [
+                Icon(Icons.calendar_today_outlined, size: 22, color: accent),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isToday ? 'Today, $full' : '$text  ·  $full',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  'Change',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
