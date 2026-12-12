@@ -2010,6 +2010,62 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
     if (success) await _refreshAfterPurchaseChange();
   }
 
+  Future<void> _clearPaidRecords() async {
+    final owes = currentBalance;
+    final keepText = owes.abs() < 0.005
+        ? 'The balance is ₹0, so this customer will start fresh at ₹0.'
+        : owes > 0
+        ? 'The customer still owes ${_money(owes)}. That amount will stay as their opening balance, so the balance does not change.'
+        : 'The customer has an advance of ${_money(owes.abs())}. It will stay as their opening balance, so the balance does not change.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.cleaning_services_outlined),
+        title: const Text('Clear all records?'),
+        content: Text(
+          'All sales, payments and returns of ${_displayCustomer.businessName} will be removed permanently.\n\n$keepText\n\nThis cannot be undone. Download the statement first if you may need it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('No, keep them'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Yes, clear records'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final kept = await CustomerService.clearCustomerHistory(widget.customer.id);
+    if (!mounted) return;
+    if (kept == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            CustomerService.errorMessage ?? 'Could not clear the records.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _hiddenHistoryIds.clear());
+    await _refreshAfterPurchaseChange();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Records cleared. Balance stays ${_money(kept.abs())}${kept < 0 ? ' advance' : ''}.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _deleteSalesReturn(Map<String, dynamic> entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2299,6 +2355,12 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                                     })
                                   : null,
                             ),
+                            if (_isOwner)
+                              SydexQuickAction(
+                                icon: Icons.cleaning_services_outlined,
+                                label: 'Clear records',
+                                onTap: _clearPaidRecords,
+                              ),
                           ],
                         ),
                       ),
@@ -2555,6 +2617,12 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                   onPressed: _editCustomer,
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Edit customer'),
+                ),
+              if (_isOwner)
+                OutlinedButton.icon(
+                  onPressed: _clearPaidRecords,
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                  label: const Text('Clear records'),
                 ),
             ],
           ),

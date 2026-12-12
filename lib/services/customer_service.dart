@@ -352,6 +352,46 @@ class CustomerService {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // CLEAR PAID RECORDS
+  // ---------------------------------------------------------------------------
+
+  /// Removes every sale, payment and return of a customer. Whatever the
+  /// customer owes right now is kept as their opening balance, so the balance
+  /// never changes. Returns that balance, or null if it could not be cleared.
+  static Future<double?> clearCustomerHistory(String customerId) async {
+    errorMessage = null;
+    try {
+      final pathResponse = await _supabase.rpc(
+        'get_customer_signature_paths_for_deletion',
+        params: {'p_customer_id': customerId},
+      );
+      final signaturePaths = (pathResponse as List)
+          .whereType<Map>()
+          .map((row) => row['signature_path']?.toString() ?? '')
+          .where((path) => path.isNotEmpty)
+          .toList();
+      final failed = await _deleteSignatureFiles(signaturePaths);
+      if (failed.isNotEmpty) {
+        errorMessage =
+            'Could not remove saved signature files. Please try again.';
+        return null;
+      }
+
+      final kept = await _supabase.rpc(
+        'clear_customer_history',
+        params: {'p_customer_id': customerId},
+      );
+      await loadCustomers();
+      dataVersion.value++;
+      return (kept as num?)?.toDouble() ?? 0;
+    } catch (error) {
+      errorMessage = error.toString();
+      debugPrint('CustomerService: Could not clear customer records');
+      return null;
+    }
+  }
+
   static Future<List<String>> _deleteSignatureFiles(List<String> paths) async {
     if (paths.isEmpty) return const <String>[];
     try {
