@@ -270,6 +270,7 @@ class _EditPaymentDialogState extends State<_EditPaymentDialog> {
                 InkWell(
                   onTap: () async {
                     final picked = await showDatePicker(
+                      initialEntryMode: DatePickerEntryMode.calendarOnly,
                       context: context,
                       initialDate: _date,
                       firstDate: DateTime(2000),

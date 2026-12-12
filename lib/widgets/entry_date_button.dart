@@ -12,7 +12,7 @@ class EntryDateButton extends StatelessWidget {
     required this.onChanged,
     this.helpText = 'Select date',
     this.enabled = true,
-    this.allowFuture = false,
+    this.allowFuture = true,
   });
 
   final DateTime date;
@@ -46,6 +46,7 @@ class EntryDateButton extends StatelessWidget {
     final day = _day(date);
     if (day == today) return 'Today';
     if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    if (day == today.add(const Duration(days: 1))) return 'Tomorrow';
     final base =
         '${_weekdays[day.weekday - 1]}, ${day.day} ${_months[day.month - 1]}';
     return day.year == today.year ? base : '$base ${day.year}';
@@ -56,6 +57,7 @@ class EntryDateButton extends StatelessWidget {
     final last = allowFuture ? DateTime(2100) : today;
     final initial = _day(date).isAfter(last) ? last : _day(date);
     final picked = await showDatePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       initialDate: initial,
       firstDate: DateTime(2000),
@@ -141,7 +143,7 @@ class EntryDialogTitle extends StatelessWidget {
     required this.date,
     required this.onChanged,
     this.helpText = 'Select date',
-    this.allowFuture = false,
+    this.allowFuture = true,
   });
 
   final String title;
@@ -176,7 +178,7 @@ class EntryDateField extends StatelessWidget {
     required this.onChanged,
     this.helpText = 'Select date',
     this.enabled = true,
-    this.allowFuture = false,
+    this.allowFuture = true,
   });
 
   final String label;
@@ -203,6 +205,7 @@ class EntryDateField extends StatelessWidget {
       final last = allowFuture ? DateTime(2100) : today;
       final day = EntryDateButton._day(date);
       final picked = await showDatePicker(
+        initialEntryMode: DatePickerEntryMode.calendarOnly,
         context: context,
         initialDate: day.isAfter(last) ? last : day,
         firstDate: DateTime(2000),

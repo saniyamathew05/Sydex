@@ -1746,10 +1746,11 @@ class _LoginDateButton extends StatelessWidget {
 
   Future<void> _choose(BuildContext context, DateTime date) async {
     final picked = await showDatePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       initialDate: date,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now().add(const Duration(days: 366)),
+      lastDate: DateTime(2100),
       helpText: 'Business date',
     );
     if (picked != null) await BusinessDateService.setDate(picked);

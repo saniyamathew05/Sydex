@@ -390,6 +390,7 @@ class _OwnerDashboardState extends State<OwnerDashboard> {
       return;
     }
     final range = await showDateRangePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime.now().add(const Duration(days: 365)),

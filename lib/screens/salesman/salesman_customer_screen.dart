@@ -54,6 +54,7 @@ class _SalesmanCustomerDetailsScreenState
         )?.toLocal() ??
         DateTime.now();
     final picked = await showDatePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       initialDate: date,
       firstDate: DateTime(2000),
@@ -449,6 +450,7 @@ class _SalesmanCustomerDetailsScreenState
                       ? null
                       : () async {
                           final picked = await showDatePicker(
+                            initialEntryMode: DatePickerEntryMode.calendarOnly,
                             context: dialogContext,
                             initialDate: selectedDate,
                             firstDate: DateTime(2000),

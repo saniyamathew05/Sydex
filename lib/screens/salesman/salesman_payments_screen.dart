@@ -538,6 +538,7 @@ class _SalesmanPaymentsScreenState extends State<SalesmanPaymentsScreen> {
   Future<void> _chooseDate() async {
     final now = DateTime.now();
     final picked = await showDateRangePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       firstDate: DateTime(2000),
       lastDate: DateTime(now.year, now.month, now.day),

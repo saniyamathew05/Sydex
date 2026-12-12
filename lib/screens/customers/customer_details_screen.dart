@@ -1236,6 +1236,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                           ? null
                           : () async {
                               final picked = await showDatePicker(
+                                initialEntryMode: DatePickerEntryMode.calendarOnly,
                                 context: dialogContext,
 
                                 initialDate: selectedDate,
@@ -1796,6 +1797,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
                           ? null
                           : () async {
                               final picked = await showDatePicker(
+                                initialEntryMode: DatePickerEntryMode.calendarOnly,
                                 context: dialogContext,
 
                                 initialDate: selectedDate,
@@ -1903,7 +1905,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Return amount')),
         TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes')),
-        ListTile(title: const Text('Return date'), subtitle: Text(_formatDate(date)), onTap: () async { final picked = await showDatePicker(context: dialogContext, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime(2100)); if (picked != null) setState(() => date = picked); }),
+        ListTile(title: const Text('Return date'), subtitle: Text(_formatDate(date)), onTap: () async { final picked = await showDatePicker(initialEntryMode: DatePickerEntryMode.calendarOnly, context: dialogContext, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime(2100)); if (picked != null) setState(() => date = picked); }),
       ]),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')), FilledButton(onPressed: () async {
         final parsed = double.tryParse(amount.text.trim().replaceAll(',', ''));
@@ -1932,6 +1934,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
         )?.toLocal() ??
         DateTime.now();
     final picked = await showDatePicker(
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
       context: context,
       initialDate: current,
       firstDate: DateTime(2000),
