@@ -748,7 +748,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     // Phones show the date inside the form, after the amount; wider screens
     // keep it in the top-right corner.
-    final phone = MediaQuery.sizeOf(context).width < 600;
     void setDate(DateTime picked) => setState(
       () => _selectedDate = DateTime(picked.year, picked.month, picked.day),
     );
@@ -770,22 +769,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ],
         ),
         actions: [
-          if (!phone)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: EntryDateButton(
-              date: _selectedDate,
-              helpText: 'Select payment date',
-              enabled: !_isSaving,
-              onChanged: (picked) => setState(
-                () => _selectedDate = DateTime(
-                  picked.year,
-                  picked.month,
-                  picked.day,
-                ),
-              ),
-            ),
-          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: _isLoadingBalance
@@ -867,7 +850,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       ),
                     ),
                   ),
-                  if (phone) ...[
+                  ...[
                     const SizedBox(height: 14),
                     SydexReveal(
                       index: 1,

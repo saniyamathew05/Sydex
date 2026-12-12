@@ -312,7 +312,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
 
     // Phones show the date inside the form, after the amount; wider screens
     // keep it in the top-right corner.
-    final phone = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       appBar: AppBar(
@@ -329,22 +328,6 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
           ],
         ),
         actions: [
-          if (!phone)
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: EntryDateButton(
-              date: _selectedDate,
-              helpText: 'Select sale date',
-              enabled: !_isSaving,
-              onChanged: (picked) => setState(
-                () => _selectedDate = DateTime(
-                  picked.year,
-                  picked.month,
-                  picked.day,
-                ),
-              ),
-            ),
-          ),
         ],
       ),
       body: SafeArea(
@@ -473,7 +456,7 @@ class _AddPurchaseScreenState extends State<AddPurchaseScreen> {
                       ),
                     ),
                   ),
-                  if (phone) ...[
+                  ...[
                     const SizedBox(height: 14),
                     SydexReveal(
                       index: 3,
